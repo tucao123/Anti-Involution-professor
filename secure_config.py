@@ -38,6 +38,7 @@ DEFAULTS: dict[str, str] = {
     # ---- 语言模型（qwen） ----
     "LLM_PROVIDER": "qwen",
     "LLM_ENABLED": "false",
+    "AGENT_FRAMEWORK": "langgraph",   # langgraph 状态图 | legacy 固定链路（缺依赖自动降级）
     "QWEN_BASE_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
     "QWEN_MODEL": "qwen-plus",
     "QWEN_TIMEOUT": "30",

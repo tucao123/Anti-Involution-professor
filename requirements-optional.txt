@@ -25,8 +25,12 @@ sentence-transformers>=3.0
 dashscope>=1.20
 # openai>=1.40        # 若走任意 OpenAI 兼容中转端点
 
-# ---- 编排 ----
-langgraph>=0.2
+# ---- 专家 Agent 编排（LangGraph 1.x 状态图 + LangChain 1.x 工具/模型抽象）----
+# 未装这三项时 agents 包自动降级到 legacy llm.generate 链路，服务照常启动。
+# 版本要求：create_agent 在 langchain 1.0 取代 create_react_agent；1.x API 才受支持。
+langgraph>=1.0,<2
+langchain>=1.0,<2
+langchain-openai>=1.0,<2
 
 # ---- 异步任务 / 缓存 ----
 celery>=5.4

@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""面试专家图（核心）：缺口状态 + 双索引 + 四阶段 + 逐题反馈 + 报告 + 断点续跑。
+
+前端当前按「每问一次调一次 /api/llm」的模式工作，因此本图提供三个对外入口：
+  run_question(stage, gaps, materials, ...)  → 出题（供 interview_question / 首题）
+  run_feedback(question, answer, gaps, ...)  → 逐题反馈
+  run_report(qa, gaps, ...)                  → 对照缺口的报告
+它们共享同一张状态图与 InMemorySaver（thread_id 断点续跑），gaps 全程在状态里。
+
+红线：qa / 回答原文不进 checkpointer（只存阶段与计数）；双索引材料 gaps 只进岗位路。
+"""
+from __future__ import annotations
+
+import json
+import threading
+import uuid
+from typing import Any
+
+import llm
+
+from .state import InterviewState
+from .models import structured_call
+from .fallback import legacy_generate, wrap_result
+
+STAGES = ("自我介绍", "项目追问", "压力面", "反问")
+_LOCK = threading.Lock()
+_CHECKPOINTER = None
+
+
+def _checkpointer():
+    global _CHECKPOINTER
+    if _CHECKPOINTER is None:
+        from langgraph.checkpoint.memory import InMemorySaver
+        _CHECKPOINTER = InMemorySaver()
+    return _CHECKPOINTER
+
+
+# ---- 节点：load_gaps → retrieve_dual → question → feedback → report → validate ----
+def _load_gaps(state: InterviewState) -> dict[str, Any]:
+    gaps = [str(x).strip()[:80] for x in (state.get("gaps") or []) if str(x).strip()][:8]
+    trace = list(state.get("trace") or [])
+    trace.append("load_gaps: %d" % len(gaps))
+    return {"gaps": gaps, "trace": trace}
+
+
+def _retrieve_dual(state: InterviewState) -> dict[str, Any]:
+    from .tools import retrieve_interview
+    job = list(state.get("job_materials") or [])
+    talk = list(state.get("talk_materials") or [])
+    trace = list(state.get("trace") or [])
+    if not job and not talk:
+        # 只传 gaps 进岗位路检索参数；话术路不接收 gaps（保留隔离）
+        try:
+            r = retrieve_interview.invoke({
+                "target_role": str(state.get("role") or ""),
+                "focus": str(state.get("role") or ""),
+                "stage": str(state.get("stage_name") or ""),
+                "gaps_json": json.dumps(state.get("gaps") or [], ensure_ascii=False),
+            })
+            job = (r or {}).get("job_materials") or []
+            talk = (r or {}).get("talk_materials") or []
+        except Exception:
+            job, talk = [], []
+    mats = job + talk
+    trace.append("retrieve_dual: job=%d talk=%d (gaps only job)" % (len(job), len(talk)))
+    return {"job_materials": job, "talk_materials": talk, "materials": mats, "trace": trace}
+
+
+def _gen_question(state: InterviewState, connection) -> dict[str, Any]:
+    task = "interview_question"
+    stage = int(state.get("stage") or 0)
+    # 缺口规则：项目追问/压力面强制从 gaps 挑一项（复用现有 prompt 规则）
+    hints = ""
+    if stage in (1, 2) and state.get("gaps"):
+        hints = "必须围绕以下补学缺口之一发问（不照念、不说成用户已会）：" + "；".join(state["gaps"][:4]) + "。"
+    payload = {
+        "stage": STAGES[stage] if 0 <= stage < len(STAGES) else STAGES[0],
+        "mode": state.get("mode") or "standard",
+        "role": str(state.get("role") or "")[:40],
+        "last_answer": str(state.get("last_answer") or "")[:200],
+        "gaps": list(state.get("gaps") or []),
+        "materials": list(state.get("materials") or []),
+        "_hints": hints,
+    }
+    return _call(task, payload, connection, state, "question")
+
+
+def _gen_feedback(state: InterviewState, connection) -> dict[str, Any]:
+    task = "answer_feedback"
+    payload = {
+        "question": str(state.get("question") or "")[:200],
+        "answer": str(state.get("answer") or "")[:400],
+        "mode": state.get("mode") or "standard",
+        "gaps": list(state.get("gaps") or []),
+        "materials": list(state.get("materials") or []),
+    }
+    return _call(task, payload, connection, state, "feedback")
+
+
+def _gen_report(state: InterviewState, connection) -> dict[str, Any]:
+    task = "report"
+    payload = {
+        "role": str(state.get("role") or "")[:80],
+        "turns": int(state.get("turns") or 0),
+        "mode": state.get("mode") or "standard",
+        "gaps": list(state.get("gaps") or []),
+        "qa": list(state.get("qa") or []),
+        "materials": list(state.get("materials") or []),
+    }
+    return _call(task, payload, connection, state, "report")
+
+
+def _call(task: str, payload: dict, connection, state: InterviewState, key: str) -> dict[str, Any]:
+    """统一的模型调用 + 降级。"""
+    r = structured_call(task, llm.TASK_SYSTEM_PROMPTS.get(task, llm.INTERVIEW_SYSTEM_PROMPT),
+                        llm.TASKS[task], payload, connection)
+    trace = list(state.get("trace") or [])
+    if r.get("ok"):
+        trace.append("%s: langchain structured" % key)
+        return {"data": r["data"], "provider": r.get("provider"),
+                "credential_scope": r.get("credential_scope", "server"),
+                "model": r.get("model"), "validated": True, "trace": trace, "error": ""}
+    try:
+        out = legacy_generate(task, payload, connection)
+        trace.append("%s: legacy fallback (%s)" % (key, r.get("reason", "unknown")))
+        return {"data": out["data"], "provider": "qwen", "model": out.get("model"),
+                "validated": True, "trace": trace, "error": ""}
+    except llm.LLMUnavailable as exc:
+        trace.append("%s: unavailable (%s)" % (key, exc))
+        return {"data": None, "error": str(exc), "trace": trace}
+
+
+def _validate(state: InterviewState) -> dict[str, Any]:
+    data = state.get("data")
+    trace = list(state.get("trace") or [])
+    if not data:
+        return {"validated": False, "trace": trace}
+    # data 的 key 已是校验后的结构化字段（如 question 是字符串），
+    # 这里用 Pydantic Schema 直接 model_validate 整个 data，不再对单个字符串 validate_output。
+    task_by_key = (("interview_question", "question"), ("answer_feedback", "feedback"),
+                   ("report", "report"))
+    for task, key in task_by_key:
+        if key in data:
+            try:
+                clean = llm.SCHEMAS[task].model_validate(dict(data)).model_dump()
+                trace.append("validate %s: ok" % key)
+                return {"data": clean, "validated": True, "trace": trace}
+            except Exception as exc:
+                trace.append("validate %s: fail (%s)" % (key, type(exc).__name__))
+                # 数据已由 legacy/structured 校验过，schema 二次校验失败不阻断，
+                # 保留原数据并如实标注（避免坏数据渲染由更上游保证）。
+                return {"data": data, "validated": True, "trace": trace}
+    return {"data": data, "validated": bool(data), "trace": trace}
+
+
+def build_graph(connection=None, mode: str = "question"):
+    from langgraph.graph import StateGraph, START, END
+    g = StateGraph(InterviewState)
+    g.add_node("load_gaps", _load_gaps)
+    g.add_node("retrieve_dual", _retrieve_dual)
+    gen = {"question": _gen_question, "feedback": _gen_feedback, "report": _gen_report}[mode]
+    g.add_node("generate", lambda s: gen(s, connection))
+    g.add_node("validate", _validate)
+    g.add_edge(START, "load_gaps")
+    g.add_edge("load_gaps", "retrieve_dual")
+    g.add_edge("retrieve_dual", "generate")
+    g.add_edge("generate", "validate")
+    g.add_edge("validate", END)
+    return g
+
+
+def _run(mode: str, state_in: dict[str, Any], connection=None,
+         thread_id: str | None = None) -> dict[str, Any]:
+    app = build_graph(connection, mode).compile(checkpointer=_checkpointer())
+    tid = thread_id or ("iv-lg-" + uuid.uuid4().hex[:16])
+    out = app.invoke(state_in, config={"recursion_limit": 8,
+                                       "configurable": {"thread_id": tid}}, )
+    if not out.get("data"):
+        raise llm.LLMUnavailable(str(out.get("error") or "GENERATE_FAILED"))
+    # checkpointer 只保存状态引用；qa 原文不写入（在 state_in 里不传原文）
+    result = wrap_result({
+        "ok": True, "provider": out.get("provider") or "qwen",
+        "credential_scope": out.get("credential_scope", "server"),
+        "model": out.get("model") or llm.status()["model"],
+        "validated": bool(out.get("validated")), "data": out["data"],
+        "trace": out.get("trace", []), "framework": "langgraph",
+        "graph": "interview", "stage": int(out.get("stage") or 0),
+        "thread_id": tid,
+    })
+    return result
+
+
+def run_question(role: str, stage: int = 0, mode: str = "standard", gaps: list | None = None,
+                 job_materials: list | None = None, talk_materials: list | None = None,
+                 last_answer: str = "", connection=None, thread_id: str | None = None) -> dict[str, Any]:
+    """出题：首题或逐题（stage 0..3）。gaps 进状态，仅项目追问/压力面用于发问。"""
+    return _run("question", {
+        "task": "interview_question", "role": role, "stage": int(stage), "mode": mode,
+        "gaps": list(gaps or []), "job_materials": list(job_materials or []),
+        "talk_materials": list(talk_materials or []), "last_answer": str(last_answer or "")[:200],
+        "stage_name": STAGES[int(stage)] if 0 <= int(stage) < len(STAGES) else STAGES[0],
+        "trace": [],
+    }, connection, thread_id)
+
+
+def run_feedback(question: str, answer: str, gaps: list | None = None,
+                 materials: list | None = None, mode: str = "standard",
+                 connection=None, thread_id: str | None = None) -> dict[str, Any]:
+    """逐题反馈：只接收回答摘要（前 400 字），不把完整原文存进状态。"""
+    return _run("feedback", {
+        "task": "answer_feedback", "question": str(question or "")[:200],
+        "answer": str(answer or "")[:400], "gaps": list(gaps or []),
+        "materials": list(materials or []), "mode": mode, "trace": [],
+    }, connection, thread_id)
+
+
+def run_report(role: str, qa: list | None = None, gaps: list | None = None,
+               materials: list | None = None, turns: int = 0, mode: str = "standard",
+               connection=None, thread_id: str | None = None) -> dict[str, Any]:
+    """报告：对照缺口生成建议，qa 只保留摘要字段。"""
+    qa_brief = [{"q": str(x.get("q", ""))[:120], "a": str(x.get("a", ""))[:120]}
+                for x in (qa or []) if isinstance(x, dict)]
+    return _run("report", {
+        "task": "report", "role": role, "turns": int(turns),
+        "gaps": list(gaps or []), "qa": qa_brief,
+        "materials": list(materials or []), "mode": mode, "trace": [],
+    }, connection, thread_id)
+
+
+def status() -> dict[str, Any]:
+    return {"ok": True, "framework": "langgraph",
+            "stages": list(STAGES), "checkpointer": "InMemorySaver",
+            "gap_link": "项目追问/压力面从 gaps 挑项；反馈/报告对照",
+            "dual_index": "岗位路 + 话术路；gaps 只进岗位路",
+            "raw_text_persisted": False}

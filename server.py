@@ -271,8 +271,9 @@ async def guard(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    if request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
+    # 所有响应禁止缓存：HTML 页面（workbench/login）若被浏览器缓存，
+    # 改版后用户会一直拿到旧前端（表现为动态背景/交互缺失），故与 API 一视同仁。
+    response.headers["Cache-Control"] = "no-store"
     m = _metrics()
     if m and hasattr(m, "observe") and request.url.path.startswith(("/api/", "/metrics")):
         m.observe(request.method, request.url.path, response.status_code,

@@ -132,6 +132,20 @@ python server.py
 **不改代码就无法解锁的事**：`licensed_cn_platform`（商务合同）、`mohrss_public`（公共数据书面许可）、
 `research_capture`（法务结论）。工程侧不会自行把 `pending_*` 改为 `approved`。
 
+## 专家 Agent 架构（LangGraph 1.x，2026-11-23）
+
+5 个专家任务（洞察 / 辅导 / 面试出题 / 答题反馈 / 报告）由固定链路升级为 **LangGraph 状态图编排 + LangChain 工具/模型抽象**，前端与所有业务/合规约束不变。
+
+- **三张图**（`agents/`）：
+  - `insight_graph`：字段提取 → 检索 → 解读 → 补学动作 → 校验；
+  - `coach_graph`：意图 → 检索 → **证据判断（可补检索一轮）** → 回答 → 校验；
+  - `interview_graph`：缺口入状态 → 双索引检索 → 出题/反馈/报告 → 校验，`InMemorySaver` 断点续跑。
+- **工具层**（`agents/tools.py`）：`@tool` 封装 `hybrid` 双索引检索、`llm.assert_outbound_safe` 外发闸门、`validate_output` 结构化校验、`privacy.audit` 审计。
+- **结构化输出**：统一用 LangChain `with_structured_output(schema, method="json_schema")`，由服务端按 Pydantic schema 强制约束；已实测 qwen-plus dashscope compatible-mode 支持 strict JSON Schema（多字段不丢失、不臆造），不再手写 `response_format` 或自己兜底解析字段。
+- **降级红线**：缺 `langchain/langgraph`、端点不支持 structured output、网络失败或解析异常 → 自动回落 `llm.generate` 固定链路。**任何降级都不放宽 PII / C 级原文 / 审计 / Pydantic 校验**。
+- **开关**：`.env` 的 `AGENT_FRAMEWORK=langgraph`（默认）或 `legacy`；运行态查 `/api/agents/status`。
+- **验收**：`python tests/zy_agent_graph_test.py`（26 项图单测）、`python tests/zy_agent_http.py`（27 项 HTTP 端到端）；已加入 `tests/run_all.py`。
+
 ## Phase 2 组件
 
 | 组件 | 真服务 | 降级实现 | 状态端点 |

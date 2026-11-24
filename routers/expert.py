@@ -153,7 +153,13 @@ def llm_route(req: LLMRequest, request: Request):
         except user_llm.UserLLMError:
             conn = None  # 端点被新规则否定，安全回落到服务端链路
     try:
-        raw = llm.generate(req.task, req.payload, connection=conn)
+        # AGENT_FRAMEWORK=langgraph 时按任务分发到对应状态图；异常自动降级 legacy。
+        # 返回形状与旧链路完全一致，前端零改动。
+        import agents.dispatch as dispatch
+        result = dispatch.run(req.task, req.payload, connection=conn)
+        privacy.audit("agent_invoke", detail="task %s · framework %s · %d fields" % (
+            req.task, result.get("framework", "legacy"), len(req.payload or {})))
+        return result
     except llm.LLMUnavailable as exc:
         code = str(exc)
         if code in ("PII_BLOCKED", "USER_DATA_BLOCKED"):
@@ -165,19 +171,22 @@ def llm_route(req: LLMRequest, request: Request):
             return fail(503, "LLM_NOT_ENABLED",
                         "未配置个人 API 且服务端 qwen 未启用；已自动降级到离线规则引擎")
         return fail(502, code, "模型调用未成功，已切换到离线演示模式")
-    try:
-        data = llm.validate_output(req.task, raw)
     except ValidationError:
         return fail(502, "SCHEMA_VALIDATION_FAILED", "模型输出未通过结构化校验，已切换到离线演示模式")
-    return {"ok": True,
-            "provider": (conn.get("provider") if conn else "qwen"),
-            "credential_scope": "user" if conn else "server",
-            "model": (conn.get("model") if conn else llm.status()["model"]),
-            "validated": True, "data": data}
 
 @router.get("/api/llm/status")
 def llm_status():
     return {"ok": True, **llm.status()}
+
+@router.get("/api/agents/status")
+def agents_status():
+    """Agent 框架状态：当前框架、图清单、降级可用性。不含任何密钥。"""
+    try:
+        import agents
+        return {"ok": True, **agents.status()}
+    except Exception:
+        return {"ok": True, "framework": "legacy", "langgraph_available": False,
+                "fallback": "agents 包不可用，已降级到 legacy"}
 
 @router.post("/api/me/llm/delete")
 def my_llm_delete(request: Request):

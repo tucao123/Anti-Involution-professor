@@ -6,6 +6,36 @@
 <meta name="description" content="职引者 ZHIYIN · 决策工作台。给急着面试却不知道投哪儿的应届生，一份能照着做决定的证据清单。">
 <title>职引者 ZHIYIN · 决策工作台</title>
 <link rel="icon" href="data:,">
+<script>
+/* 诊断探针：仅 ?diag=1 时显示。用最保守 ES5 语法，独立于主脚本，
+   即便主脚本解析失败也能捕获错误并显示在页面上，无需用户开 F12。 */
+(function(){
+  var errs=[];
+  function rec(m){try{errs.push(String(m).slice(0,300))}catch(e){}}
+  window.onerror=function(msg,src,ln,col){rec('onerror: '+msg+' @'+ln+':'+col)};
+  window.addEventListener('error',function(e){rec('error: '+(e.message||'?'))});
+  window.addEventListener('unhandledrejection',function(e){rec('reject: '+((e.reason&&e.reason.message)||e.reason))});
+  if(location.search.indexOf('diag')<0)return;
+  function show(){
+    var box=document.createElement('div');
+    box.setAttribute('style','position:fixed;left:8px;top:8px;z-index:99999;max-width:92%;max-height:80%;overflow:auto;'+
+      'background:#fff;color:#111;border:3px solid #e00;padding:12px;font:13px/1.6 monospace;white-space:pre-wrap;box-shadow:0 4px 20px #000');
+    var cv=document.getElementById('topoCanvas'), info='';
+    info+='BUILD 20261123f\n';
+    info+='UA '+navigator.userAgent+'\n';
+    info+='JS ALIVE yes (this probe ran)\n';
+    info+='location '+location.href+'\n';
+    try{info+='TOPO '+(typeof window.TOPO)+'\n'}catch(e){info+='TOPO err '+e.message+'\n'}
+    try{info+='view '+(document.body?document.body.getAttribute('data-view'):'-')+'\n'}catch(e){}
+    try{var k=0;if(cv){var c=cv.getContext('2d'),d=c.getImageData(0,0,cv.width,cv.height).data;for(var i=3;i<d.length;i+=4){if(d[i]>0)k++}}
+      info+='canvas '+(cv?cv.width+'x'+cv.height:'none')+' nonempty='+k+'\n'}catch(e){info+='canvas err '+e.message+'\n'}
+    info+='ERRORS('+errs.length+'):\n'+(errs.length?errs.join('\n'):'(none captured)');
+    box.textContent=info;document.body.appendChild(box);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(show,1200)});
+  else setTimeout(show,1200);
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800;900&display=swap" rel="stylesheet">
@@ -91,7 +121,7 @@ button{cursor:pointer}
 .stage{position:relative;overflow:hidden;display:flex;flex-direction:column;background:var(--bg-tint);
   transition:background .6s var(--ease)}
 .stage-top{position:relative;z-index:120;height:84px;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,.13);display:flex;align-items:center;
-  justify-content:space-between;padding:0 clamp(28px,5vw,72px);background:rgba(10,10,10,.62);backdrop-filter:blur(14px)}
+  justify-content:space-between;padding:0 clamp(28px,5vw,72px);background:rgba(10,10,10,.9)}
 .stage-title{font-size:11px;font-weight:900;letter-spacing:.2em;text-transform:uppercase;display:flex;align-items:center;gap:12px;color:#f4f4ef}
 .stage-title i{width:8px;height:8px;background:var(--acid);border:1px solid var(--acid);transform:rotate(45deg);display:block}
 .scope-chip{font-size:10px;font-weight:700;color:#a6a6a0;border:1px solid rgba(255,255,255,.22);padding:8px 14px;letter-spacing:.04em}
@@ -141,7 +171,7 @@ h2{font-size:clamp(26px,3vw,40px);font-weight:900;letter-spacing:-.04em;margin-b
 
 /* 底部操作条（替代 HOMETRY 卡片内按钮） */
 .actionbar{position:absolute;bottom:0;left:0;right:0;height:78px;border-top:1px solid rgba(255,255,255,.13);
-  background:rgba(10,10,10,.68);backdrop-filter:blur(14px);display:flex;align-items:center;
+  background:rgba(10,10,10,.92);display:flex;align-items:center;
   justify-content:space-between;padding:0 clamp(28px,5vw,72px);z-index:20}
 .hint{font-size:10px;color:#a6a6a0;letter-spacing:.04em;max-width:52%;line-height:1.5}
 .hint b{color:var(--acid)}
@@ -184,6 +214,7 @@ h2{font-size:clamp(26px,3vw,40px);font-weight:900;letter-spacing:-.04em;margin-b
   clip-path:polygon(0 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,0 100%)}
 .card.dark{background:var(--void);color:#f5f5f1;border-color:var(--void)}
 .card.dark .muted,.card.dark .meta{color:#8d8d88}
+/* 深色卡片内：标签/勾选说明改用浅色，避免在黑底上融为一块（下方覆盖 .consent 默认深色） */
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .meta{font-size:9px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--gray)}
@@ -197,6 +228,11 @@ textarea::placeholder{color:#aaa}
 input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:pointer}
 .consent{display:flex;align-items:flex-start;gap:10px;font-size:11px;line-height:1.6;color:var(--gray);margin:6px 0 20px;cursor:pointer}
 .consent b{color:var(--ink)}
+/* 深色卡片内文字改浅，避免在黑底上融为一块 */
+.card.dark .field label{color:#e8e8e2}
+.card.dark .consent{color:#b8b8b0}
+.card.dark .consent b{color:#f5f5f1}
+.card.dark input[type=checkbox]{accent-color:var(--acid)}
 
 /* 状态标签 */
 .state{display:inline-flex;align-items:center;gap:7px;font-size:10px;font-weight:900;padding:5px 10px;letter-spacing:.04em;border:1px solid}
@@ -487,7 +523,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
               </div>
             </div>
             <div class="field"><label>你的真实项目（≥10 字）</label><textarea id="ivProj" rows="3" placeholder="例：我用 Python 做过销售数据分析，把三个月订单按区域汇总成看板。"></textarea></div>
-            <p id="ivAutoNote" style="font-size:11px;color:var(--gray);line-height:1.7;margin:-6px 0 14px">草稿由「洞察对齐」带入，<b>请改成你的真实项目</b>。</p>
+            <p id="ivAutoNote" style="font-size:11px;color:#b8b8b0;line-height:1.7;margin:-6px 0 14px">草稿由「洞察对齐」带入，<b style="color:#f5f5f1">请改成你的真实项目</b>。</p>
             <label class="consent"><input type="checkbox" id="ivAck"><span><b>反馈只引用原话、不承诺录用</b>。</span></label>
             <button class="btn btn-acid geo" id="ivStart">开始面试 ↗</button>
           </div>
@@ -787,8 +823,9 @@ function go(id){
     if(id==='board')drawBoard();if(id==='insight')drawMat();
     location.hash=id;}
   if(!$('#overlay').classList.contains('on')){animating=true;$('#overlay').classList.add('on');}
-  setTimeout(()=>{apply();setTimeout(()=>{$('#overlay').classList.remove('on');
-    setTimeout(()=>animating=false,500)},90)},450);
+  const finish=()=>{$('#overlay').classList.remove('on');setTimeout(()=>animating=false,500)};
+  setTimeout(()=>{try{apply()}catch(err){console.error('[go] render failed:',err);toast('页面渲染出错，已恢复')}
+    setTimeout(finish,90)},450);
 }
 document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)go(g.dataset.go)});
 $('#prevBtn').onclick=()=>go(ORDER[Math.max(0,ORDER.indexOf(view)-1)]);
@@ -912,7 +949,7 @@ $('#insRun').onclick=async()=>{
       (gaps?'<div class="card"><div class="meta" style="margin-bottom:14px">补学清单 · 已带入「定向学习」（可微调）</div>'+gaps+'</div>':'')+ev+
       (meta.source?'<div class="card"><div class="meta" style="margin-bottom:12px">样本来源</div>'+
         '<p style="font-size:12px;line-height:1.8">'+esc(meta.source.name||'')+' · 仅作技能词频与补学方向参考，不代表全国就业市场</p></div>':'');
-    toast('洞察完成 · <b>'+(p.metrics?.[0]?.[0]||'0')+'</b> 条样本');
+    toast('洞察完成 · <b>'+(((p.metrics||[])[0]||[])[0]||'0')+'</b> 条样本');
   }catch(e){toast('洞察失败：'+esc(e.message))}
   finally{btn.disabled=false}
 };
@@ -1175,7 +1212,8 @@ $('#ivStart').onclick=async()=>{
   $('#ivResult').innerHTML='';
   if(IV.submitting)return;                       // 防连点：上一轮面试尚未就绪
   IV.submitting=true;
-  const btn=$('#ivStart');btn.disabled=true;btn.textContent='生成首题中…';
+  const btn=$('#ivStart');btn.disabled=true;btn.textContent='① 正在检索岗位证据…';
+  toast('正在准备面试：① 检索岗位证据 → ② 生成首题（约 5 秒）');
   try{
     // 面试专家 RAG：岗位信息索引 + 面试话术索引，各自召回重排后合并给面试 agent
     // gaps 只参与岗位信息路检索（围绕待补能力找证据），不进话术路
@@ -1195,8 +1233,10 @@ $('#ivStart').onclick=async()=>{
       (IV.gaps.length?'<br><span style="color:var(--acid)">带入洞察缺口 '+IV.gaps.length+' 条 · 项目追问/压力面将围绕短板发问</span>'+
         '<br>'+esc(IV.gaps.map((g,i)=>(i+1)+'. '+g).join('；')):'<br>（未做洞察对齐，本轮按岗位方向与项目发问）')+'</div>');
     // 首题与 RAG 同在锁内生成，期间按钮保持禁用，连点不会起多轮面试
+    btn.textContent='② 正在生成首题…';
     await drawIvQuestion(role,proj);
-  }catch(e){}
+    toast('首题已生成，请在下方作答');
+  }catch(e){toast('面试准备未完成，请重试');}
   finally{btn.disabled=false;btn.textContent='开始面试 ↗';IV.submitting=false}
 };
 async function drawIvQuestion(role,proj){
@@ -1325,7 +1365,7 @@ document.addEventListener('keydown',e=>{
 });
 /* 拖动：按住标题栏移动面板，松手靠近边缘自动吸附；窄屏保持停靠不拖 */
 let dragS=null;
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 headEl.addEventListener('pointerdown',e=>{
   if(window.innerWidth<860||e.target.closest('.cd-close'))return;
   const r=drawerEl.getBoundingClientRect();
@@ -1420,8 +1460,8 @@ $('#libRun').onclick=async()=>{
   const btn=$('#libRun');btn.disabled=true;
   try{
     const d=await api('/api/hybrid/search',{q,top_k:6,use_dense:$('#libDense').checked});
-    $('#libBackend').textContent='稠密后端：'+(d.dense_backend||d.backend||'-')+' · 稀疏命中 '+(d.sparse_hits??(d.hits||[]).length)+'';
-    $('#libResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:14px">检索结果 · '+(d.count??(d.hits||[]).length)+' 条 · 双通道 RRF 融合</div>'+
+    $('#libBackend').textContent='稠密后端：'+(d.dense_backend||d.backend||'-')+' · 稀疏命中 '+((d.sparse_hits!==undefined&&d.sparse_hits!==null)?d.sparse_hits:(d.hits||[]).length)+'';
+    $('#libResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:14px">检索结果 · '+((d.count!==undefined&&d.count!==null)?d.count:(d.hits||[]).length)+' 条 · 双通道 RRF 融合</div>'+
       ((d.hits||[]).length?d.hits.map(h=>'<div class="req"><div class="q"><b>'+esc(h.title||'（无标题）')+'</b>'+
         '<div class="why">'+esc((h.text||'').slice(0,180))+'</div></div>'+
         '<div><span class="tag">'+esc(h.channels?h.channels.join('+'):h.grade||'D')+'</span><br><span class="tag">'+(h.source_id||h.grade||'sample')+'</span></div></div>').join(''):
@@ -1452,7 +1492,7 @@ $('#mSearch').oninput=drawMat;
 async function renderPrivacy(){
   const [st,aud]=await Promise.all([getJson('/api/privacy/status'),getJson('/api/privacy/audit')]);
   $('#pvStatus').innerHTML='<p style="margin:0 0 10px">'+
-    '当前采用 '+esc(st.cipher||'加密存储')+'，数据保留 '+esc(st.retention_days||'-')+' 天，已保存 '+esc(st.records??0)+' 条；审计链 '+esc(aud.chain_ok?'完整':'异常')+'，审计记录 '+esc(aud.entries??0)+' 条。'+
+    '当前采用 '+esc(st.cipher||'加密存储')+'，数据保留 '+esc(st.retention_days||'-')+' 天，已保存 '+esc((st.records!==undefined&&st.records!==null)?st.records:0)+' 条；审计链 '+esc(aud.chain_ok?'完整':'异常')+'，审计记录 '+esc((aud.entries!==undefined&&aud.entries!==null)?aud.entries:0)+' 条。'+
     '</p><div>'+tags({'密钥来源':st.key_source,'密钥可跨重启':st.key_persisted?'是':'否','个人材料留存':st.resume_retention||'-','截图 PII 入库':st.screenshot_pii_to_store?'开启':'关闭'})+'</div>';
 }
 $('#pvStore').onclick=async()=>{
@@ -1608,9 +1648,9 @@ async function renderAdmin(){
   const [authS,appr,guard,kb]=await Promise.all([
     getJson('/api/auth/status'),getJson('/api/approvals/status'),getJson('/api/vector/guard'),
     getJson('/api/admin/knowledge/status')]);
-  $('#adAuth').innerHTML='<p style="margin:0 0 10px">登录校验 '+esc(authS.auth_mode==='required'?'严格模式':authS.auth_mode==='off'?'已关闭':'兼容模式')+'；微信登录 '+esc(authS.wechat?.mode==='real'?'真实授权':'演示模式')+'。</p><div>'+
-    tags({'管理员密码来源':authS.admin?.password_source,'密钥跨重启':authS.secret_ephemeral?'否':'是'})+'</div>';
-  $('#adApprovals').innerHTML='<p style="margin:0">回执机制 '+esc(appr.enabled?'已启用':'未启用')+' · 待书面结论 '+esc(appr.pending??0)+' 项 · 法务意见 '+esc(appr.legal_opinion_received?'已收到':'未收到')+'。</p>';
+  $('#adAuth').innerHTML='<p style="margin:0 0 10px">登录校验 '+esc(authS.auth_mode==='required'?'严格模式':authS.auth_mode==='off'?'已关闭':'兼容模式')+'；微信登录 '+esc((authS.wechat&&authS.wechat.mode)==='real'?'真实授权':'演示模式')+'。</p><div>'+
+    tags({'管理员密码来源':authS.admin&&authS.admin.password_source,'密钥跨重启':authS.secret_ephemeral?'否':'是'})+'</div>';
+  $('#adApprovals').innerHTML='<p style="margin:0">回执机制 '+esc(appr.enabled?'已启用':'未启用')+' · 待书面结论 '+esc((appr.pending!==undefined&&appr.pending!==null)?appr.pending:0)+' 项 · 法务意见 '+esc(appr.legal_opinion_received?'已收到':'未收到')+'。</p>';
   $('#adGuard').innerHTML='<p style="margin:0">出境防护 '+esc(guard.ok?'正常':'未通过')+' · 云端连通 '+esc(guard.endpoint_ok?'正常':'异常')+' · 已执行 '+esc(guard.checks?Object.keys(guard.checks).length:0)+' 项检查。</p>';
   $('#adKnowledge').innerHTML='<p style="margin:0 0 10px">知识库当前使用 '+esc(kb.backend_in_use||'-')+'，集合 '+esc(kb.collection||'-')+'，云端写入 '+esc(kb.cloud_writes_enabled?'已开启':'关闭')+'。</p><div>'+
     tags({'来源标识':kb.source_id,'支持来源':kb.origins,'OCR 位置':kb.ocr_location,'图片上传接口':kb.image_upload_endpoint,'PII 入库':kb.pii_to_store?'开启':'关闭','岗位信息过滤':kb.job_only?'开启':'关闭'})+'</div>';
@@ -1710,7 +1750,7 @@ $('#kbIngest').onclick=async()=>{
     if(!r.ok){msg.textContent='失败：'+(d.message||d.error||r.status);return}
     msg.style.color='#0a7a00';
     msg.textContent='入库 Qdrant 成功 · '+d.chunks+' 个切片 / '+d.batches+' 批 · 后端 '+d.backend+' · 脱敏 '+d.pii_redacted+' 处 · '+(d.job_only?'仅岗位信息':'面试素材全文(已脱敏)');
-    $('#kbResult').innerHTML='<p style="margin:0 0 10px">入库完成：'+esc(d.chunks||0)+' 个切片，'+esc(d.batches||0)+' 批；脱敏 '+esc(d.pii_redacted??0)+' 处，'+(d.job_only?'仅保留岗位信息':'保留已脱敏面试素材')+'。</p><div>'+
+    $('#kbResult').innerHTML='<p style="margin:0 0 10px">入库完成：'+esc(d.chunks||0)+' 个切片，'+esc(d.batches||0)+' 批；脱敏 '+esc((d.pii_redacted!==undefined&&d.pii_redacted!==null)?d.pii_redacted:0)+' 处，'+(d.job_only?'仅保留岗位信息':'保留已脱敏面试素材')+'。</p><div>'+
       tags({'记录编号':d.doc_id,'切片编号':(d.chunk_ids||[]).join(' / '),'后端':d.backend,'集合':d.collection,'入库方式':d.origin,'出境闸门':d.outbound_guard&&d.outbound_guard.guard_id?d.outbound_guard.guard_id+' · '+d.outbound_guard.points+' 条':'已通过'})+'</div>';
     $('#kbText').value='';$('#kbTitle').value='';$('#kbFile').value='';$('#kbCsv').value='';$('#kbAck').checked=false;$('#kbInterview').checked=false;kbCsvText='';
     if(kbBlobUrl){URL.revokeObjectURL(kbBlobUrl);kbBlobUrl=null}
@@ -1736,7 +1776,7 @@ const TOPO=(function(){
   const ctx=cv.getContext('2d');
   const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CFG={
-    insight:  {mode:'iso',    gap:34,amp:1.0,alpha:.30},
+    insight:  {mode:'iso',    gap:42,amp:1.0,alpha:.30},
     learning: {mode:'rings',  gap:34,amp:1.0,alpha:.28},
     interview:{mode:'flow',   gap:32,amp:1.3,alpha:.30},
     board:    {mode:'dots',   gap:28,amp:1.0,alpha:.26},
@@ -1746,23 +1786,32 @@ const TOPO=(function(){
   };
   let W=0,H=0,dpr=1,raf=0,last=0,t=0,vid='insight',color='#e4ff00',color2='#b6d400';
   const mouse={x:.5,y:.5};
-  const rgba=(hex,a)=>{const h=String(hex||'#e4ff00').replace('#','');
+  /* 颜色字符串缓存：bg 动画每帧上千次 rgba()，避免重复 parseInt + 字符串拼接 */
+  const _cc=new Map();
+  function _rgb(hex){const h=String(hex||'#e4ff00').replace('#','');
     const n=parseInt(h.length===3?h.split('').map(c=>c+c).join(''):h,16);
-    return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+a+')'};
+    return ((n>>16)&255)+','+((n>>8)&255)+','+(n&255)}
+  const rgba=(hex,a)=>{const key=hex+'|'+a;let s=_cc.get(key);
+    if(!s){s='rgba('+_rgb(hex)+','+a+')';if(_cc.size<400)_cc.set(key,s)}return s};
   function theme(){const cs=getComputedStyle(document.body);
     color=(cs.getPropertyValue('--acid')||'#e4ff00').trim();
     color2=(cs.getPropertyValue('--accent-2')||'#b6d400').trim();}
   function resize(){const r=cv.parentElement.getBoundingClientRect();
-    W=r.width;H=r.height;dpr=Math.min(window.devicePixelRatio||1,1.5);
+    W=r.width;H=r.height;dpr=1;  /* 装饰性背景固定 1x，省去 2.25 倍像素填充 */
     cv.width=Math.max(1,Math.round(W*dpr));cv.height=Math.max(1,Math.round(H*dpr));
     ctx.setTransform(dpr,0,0,dpr,0,0);if(reduce)draw();}
   const cfg=()=>CFG[vid]||CFG.insight;
   function iso(c){const gap=c.gap,N=Math.ceil(W/gap)+2,M=Math.ceil(H/gap)+2,shear=.62;
     ctx.lineWidth=1;
-    for(let f=0;f<2;f++)for(let k=-M;k<=M;k++){
+    /* 预计算 sin/cos 查表：原本每点 2 次三角函数(约1.4万次/帧) → 每帧约120次 */
+    const SI=new Float32Array(2*N+1),CJ=new Float32Array(2*M+1);
+    for(let i=-N;i<=N;i++)SI[i+N]=Math.sin(i*.38+t*.9);
+    for(let k=-M;k<=M;k++)CJ[k+M]=Math.cos(k*.42+t*.55);
+    /* 两个方向各合并为单条 path：stroke 从 100+ 次降到 2 次 */
+    for(let f=0;f<2;f++){
       ctx.beginPath();
-      for(let i=-N;i<=N;i++){
-        const w=Math.sin(i*.38+t*.9)*Math.cos(k*.42+t*.55)*c.amp*7;
+      for(let k=-M;k<=M;k++)for(let i=-N;i<=N;i++){
+        const w=SI[i+N]*CJ[k+M]*c.amp*7;
         const x=f===0?i*gap+k*gap*shear:k*gap+i*gap*shear;
         const y=f===0?k*gap+w:i*gap+w;
         i===-N?ctx.moveTo(x,y):ctx.lineTo(x,y);
@@ -1847,8 +1896,11 @@ const TOPO=(function(){
   }
   function loop(ts){
     raf=requestAnimationFrame(loop);
-    if(ts-last<33||document.hidden)return;
-    last=ts;t+=.016;draw();
+    if(document.hidden)return;
+    const dt=ts-last;
+    if(dt<33)return;                 /* 背景动画限 30fps，省一半合成开销 */
+    last=ts;t+=Math.min(dt,50)/1000; /* 按真实时间推进，动画速度不受帧率影响 */
+    draw();
   }
   function start(){if(reduce||raf)return;raf=requestAnimationFrame(loop)}
   function stop(){if(raf)cancelAnimationFrame(raf);raf=0}

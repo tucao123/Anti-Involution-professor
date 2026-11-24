@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""统一分发：把 /api/llm 的 (task, payload) 映射到对应图入口。
+
+路由层只调用 run(task, payload, connection)；任何图内部异常都在此降级到 legacy，
+保证「图失败不影响主流程」（方案红线：外部依赖不可用主流程不断）。
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import llm
+
+from . import framework
+from .fallback import legacy_generate
+
+
+def run(task: str, payload: dict[str, Any], connection: dict[str, Any] | None = None) -> dict[str, Any]:
+    """按框架开关分发。返回与 llm_route 同形状结果；异常向上抛 LLMUnavailable 由路由转码。"""
+    if framework() != "langgraph":
+        return legacy_generate(task, payload, connection)
+    try:
+        return _graph_run(task, payload, connection)
+    except llm.LLMUnavailable:
+        raise  # 明确的合规/不可用错误，交路由返回对应错误码
+    except Exception:
+        # 图编排自身异常（状态/schema/端点不兼容）→ 静默降级 legacy，主流程不断
+        return legacy_generate(task, payload, connection)
+
+
+def _graph_run(task: str, payload: dict[str, Any], connection) -> dict[str, Any]:
+    p = dict(payload or {})
+    if task == "insight":
+        from .insight_graph import run as graph_run
+        return graph_run(p, connection)
+    if task == "coach":
+        from .coach_graph import run as graph_run
+        return graph_run(
+            message=p.get("message") or p.get("intent") or "",
+            career_context=p.get("career_context") or "",
+            materials=p.get("materials") or [],
+            history=p.get("history") or [],
+            connection=connection,
+        )
+    if task == "interview_question":
+        from .interview_graph import run_question
+        stage = _stage_index(p.get("stage"))
+        mats = p.get("materials") or []
+        return run_question(
+            role=p.get("role") or "", stage=stage,
+            mode="pressure" if p.get("mode") == "pressure" else "standard",
+            gaps=p.get("gaps") or [],
+            job_materials=[m for m in mats if m.get("kind") != "interview_talk"],
+            talk_materials=[m for m in mats if m.get("kind") == "interview_talk"],
+            last_answer=p.get("last_answer") or "",
+            connection=connection,
+        )
+    if task == "answer_feedback":
+        from .interview_graph import run_feedback
+        return run_feedback(
+            question=p.get("question") or "", answer=p.get("answer") or "",
+            gaps=p.get("gaps") or [], materials=p.get("materials") or [],
+            mode="pressure" if p.get("mode") == "pressure" else "standard",
+            connection=connection,
+        )
+    if task == "report":
+        from .interview_graph import run_report
+        return run_report(
+            role=p.get("role") or "", qa=p.get("qa") or p.get("turns_qa") or [],
+            gaps=p.get("gaps") or [], materials=p.get("materials") or [],
+            turns=p.get("turns") or 0,
+            mode="pressure" if p.get("mode") == "pressure" else "standard",
+            connection=connection,
+        )
+    # 未知任务走 legacy（保持原有 UNKNOWN_TASK 错误语义）
+    return legacy_generate(task, p, connection)
+
+
+_STAGE_NAMES = ("自我介绍", "项目追问", "压力面", "反问")
+
+
+def _stage_index(stage: Any) -> int:
+    if isinstance(stage, int):
+        return max(0, min(3, stage))
+    if isinstance(stage, str):
+        if stage in _STAGE_NAMES:
+            return _STAGE_NAMES.index(stage)
+        if stage.isdigit():
+            return max(0, min(3, int(stage)))
+    return 0
