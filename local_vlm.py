@@ -70,9 +70,9 @@ def model_name() -> str:
 
 def timeout_s() -> int:
     try:
-        return max(5, min(300, int(cfg.get("LOCAL_VLM_TIMEOUT", "120"))))
+        return max(5, min(600, int(cfg.get("LOCAL_VLM_TIMEOUT", "240"))))
     except ValueError:
-        return 120
+        return 240
 
 
 def token_budget() -> int:
@@ -365,7 +365,9 @@ def _build_request(style: str, messages: list[dict[str, Any]]) -> dict[str, Any]
             "stream": False,
             "think": False,
             "format": "json",
-            "options": {"temperature": 0.1, "num_predict": budget},
+            # 默认 4096 上下文装不下大图的视觉 token（4407 就会直接 400）。
+            # 前端已把图片降到最长边 1600px，这里再显式给足上下文余量。
+            "options": {"temperature": 0.1, "num_predict": budget, "num_ctx": 8192},
         }
     # OpenAI 兼容 /v1/chat/completions：image_url data URL + response_format + chat_template_kwargs
     return {
@@ -501,6 +503,17 @@ def extract(task: str, payload: dict[str, Any]) -> dict[str, Any]:
     except LocalVLMUnavailable:
         note_qwen_call(False)
         raise
+    except urllib.error.HTTPError as exc:
+        # HTTPError 是 URLError 子类，若不先捕获会被误报成「Ollama 未启动」。
+        # 典型真实原因：大图视觉 token 超过 Ollama 默认 4096 上下文（detail 含 context size）。
+        note_qwen_call(False)
+        try:
+            detail = exc.read().decode("utf-8", errors="ignore")[:300]
+        except Exception:
+            detail = ""
+        if "context size" in detail or "exceeds the available context" in detail:
+            raise LocalVLMUnavailable("CONTEXT_TOO_LONG") from None
+        raise LocalVLMUnavailable("MODEL_HTTP_%d" % exc.code) from None
     except (urllib.error.URLError, ConnectionResetError, BrokenPipeError):
         note_qwen_call(False)
         raise LocalVLMUnavailable("UNREACHABLE") from None
@@ -622,6 +635,8 @@ def unavailable_message(code: str) -> str:
     return {
         "UNREACHABLE": "本机 Ollama 服务未启动或连接中断，请确认服务在运行后重试",
         "TIMEOUT": "本机模型处理超时（GPU 繁忙或内容过长），请稍后重试或改用文本粘贴",
+        "CONTEXT_TOO_LONG": "图片或文本过长，超出本机模型上下文；请上传更清晰的简历截图或改用文本粘贴",
+        "MODEL_HTTP_400": "本机模型拒绝了请求（多为图片过大），请换更小的图片或改用文本粘贴",
         "ENDPOINT_NOT_LOOPBACK": "本地模型端点被配置为非本机地址，已拒绝以防数据外发",
         "IMAGE_MISSING": "未提供图片数据",
         "IMAGE_MIME_UNSUPPORTED": "图片格式不支持",

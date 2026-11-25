@@ -46,7 +46,7 @@ DEFAULTS: dict[str, str] = {
     "LOCAL_VLM_BASE_URL": "http://127.0.0.1:11434",
     "LOCAL_VLM_API_STYLE": "ollama",   # ollama 原生 /api/chat（默认，think 控制可靠）| openai /v1/chat/completions
     "LOCAL_VLM_MODEL": "qwen3-vl:4b-instruct",
-    "LOCAL_VLM_TIMEOUT": "120",
+    "LOCAL_VLM_TIMEOUT": "240",   # 图片视觉编码随像素数暴涨；前端已降采样，仍需给足慢机余量
     "LOCAL_VLM_MAX_TOKENS": "4096",
     # 模型目录留空：优先用 OLLAMA_MODELS 环境变量，否则走 Ollama 默认目录。
     # 仅影响 status() 里"模型目录"的展示，不影响解析调用（解析走 Ollama HTTP API）。

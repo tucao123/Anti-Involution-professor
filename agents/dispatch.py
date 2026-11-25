@@ -53,6 +53,7 @@ def _graph_run(task: str, payload: dict[str, Any], connection) -> dict[str, Any]
             job_materials=[m for m in mats if m.get("kind") != "interview_talk"],
             talk_materials=[m for m in mats if m.get("kind") == "interview_talk"],
             last_answer=p.get("last_answer") or "",
+            project=p.get("project") or "",
             connection=connection,
         )
     if task == "answer_feedback":
@@ -61,6 +62,7 @@ def _graph_run(task: str, payload: dict[str, Any], connection) -> dict[str, Any]
             question=p.get("question") or "", answer=p.get("answer") or "",
             gaps=p.get("gaps") or [], materials=p.get("materials") or [],
             mode="pressure" if p.get("mode") == "pressure" else "standard",
+            project=p.get("project") or "",
             connection=connection,
         )
     if task == "report":
@@ -70,6 +72,7 @@ def _graph_run(task: str, payload: dict[str, Any], connection) -> dict[str, Any]
             gaps=p.get("gaps") or [], materials=p.get("materials") or [],
             turns=p.get("turns") or 0,
             mode="pressure" if p.get("mode") == "pressure" else "standard",
+            project=p.get("project") or "",
             connection=connection,
         )
     # 未知任务走 legacy（保持原有 UNKNOWN_TASK 错误语义）

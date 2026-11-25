@@ -523,7 +523,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
               </div>
             </div>
             <div class="field"><label>你的真实项目（≥10 字）</label><textarea id="ivProj" rows="3" placeholder="例：我用 Python 做过销售数据分析，把三个月订单按区域汇总成看板。"></textarea></div>
-            <p id="ivAutoNote" style="font-size:11px;color:#b8b8b0;line-height:1.7;margin:-6px 0 14px">草稿由「洞察对齐」带入，<b style="color:#f5f5f1">请改成你的真实项目</b>。</p>
+            <p id="ivAutoNote" style="font-size:11px;color:#b8b8b0;line-height:1.7;margin:-6px 0 14px">解析出的项目即你的真实项目，已带入并直接用于出题；可手动修改或补充。</p>
             <label class="consent"><input type="checkbox" id="ivAck"><span><b>反馈只引用原话、不承诺录用</b>。</span></label>
             <button class="btn btn-acid geo" id="ivStart">开始面试 ↗</button>
           </div>
@@ -748,7 +748,7 @@ const NAME={insight:'01 — 洞察对齐（含输入解析）',learning:'02 — 
   board:'投递看板',about:'说明 — 数据边界',profile:'个人中心',admin:'管理后台 — 仅管理员'};
 const HINT={insight:'<b>提示</b> · 粘贴文本或上传文件后点「解析」，由本机模型识别岗位字段；数值只来自国内样本，不预测薪资。',
   learning:'<b>提示</b> · 缺口来自「洞察对齐」，不用自己判断；进度只存本机。',
-  interview:'<b>提示</b> · 向量库素材参与出题与反馈；项目草稿请改成真实项目，评分只引用原话。',
+  interview:'<b>提示</b> · 解析出的真实项目直接用于出题与反馈；向量库素材作参考，评分只引用原话。',
   board:'<b>提示</b> · 只存本机浏览器。',
   about:'<b>提示</b> · 仅限研究与学习，不得用于商业行为。',
   profile:'<b>提示</b> · 用户须知 / 大模型 API / 业务数据都在这里。',
@@ -1043,7 +1043,8 @@ function renderParseResult(d){
     autoSet('#ivRole',inferRole(text,lastProfile),'role');
   }
   if(role)autoSet('#ivRole',role,'role');
-  if(exp)autoSet('#ivProj','（解析草稿，请改成你的真实项目）'+exp,'proj');
+  // 简历解析出的项目就是用户真实项目，直接带入面试，不再标注「草稿 / 请改成真实项目」
+  if(exp)autoSet('#ivProj',exp,'proj');
   // 说明为只读：仅更新文案里的解析计数提示，不接受用户编辑
   const note=$('#insParseNote');
     if(note){
@@ -1081,6 +1082,29 @@ const readAsB64=file=>new Promise((res,rej)=>{
   const fr=new FileReader();fr.onload=()=>res(String(fr.result||'').split(',')[1]||'');
   fr.onerror=()=>rej(new Error('READ_FAILED'));fr.readAsDataURL(file);
 });
+/* 图片降采样：手机截图常 2000~4000px，整张送视觉模型会拉长编码甚至触发后端 TIMEOUT。
+   在浏览器内用 canvas 缩到最长边 1600px 并转 JPEG 0.82，全程内存，不落盘不外发。
+   小图原样上传；解码失败也原样上传，交给后端如实报错，不吞掉错误。 */
+const prepareImageB64=async file=>{
+  const raw=await readAsB64(file);
+  let url='';
+  try{
+    url=URL.createObjectURL(file);
+    const img=await new Promise((resolve,reject)=>{
+      const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(new Error('IMAGE_DECODE_FAILED'));i.src=url;
+    });
+    const side=Math.max(img.naturalWidth||0,img.naturalHeight||0);
+    if(side<=1600&&file.size<=1.5*1024*1024){URL.revokeObjectURL(url);return {b64:raw,mime:file.type||'image/jpeg'}}
+    const scale=1600/Math.max(1,side);
+    const w=Math.max(1,Math.round((img.naturalWidth||1600)*scale));
+    const h=Math.max(1,Math.round((img.naturalHeight||1600)*scale));
+    const cv=document.createElement('canvas');cv.width=w;cv.height=h;
+    const ctx=cv.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);
+    const data=cv.toDataURL('image/jpeg',0.82);
+    URL.revokeObjectURL(url);
+    return {b64:data.split(',')[1]||'',mime:'image/jpeg'};
+  }catch(e){if(url)URL.revokeObjectURL(url);return {b64:raw,mime:file.type||'image/jpeg'}}
+};
 const ACCEPT_RE=/\.(png|jpe?g|webp|bmp|pdf|docx)$/i;
 const IMG_MIME_RE=/^image\/(png|jpeg|webp|bmp)$/;
 const IMG_EXT_MIME={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',bmp:'image/bmp'};
@@ -1110,11 +1134,12 @@ async function runParse(file){
     if(file){
       if(file.size>10*1024*1024){inNote('文件超过 10 MB');return}
       if(!ACCEPT_RE.test(file.name||'')){inNote('只支持 PNG / JPG / WEBP / BMP 图片或 PDF / DOCX');return}
-      const b64=await readAsB64(file);
-      if(IMG_MIME_RE.test(file.type||'')||/\.(png|jpe?g|webp|bmp)$/i.test(file.name)){
-        const mime=IMG_MIME_RE.test(file.type||'')?file.type:(IMG_EXT_MIME[file.name.split('.').pop().toLowerCase()]||'image/jpeg');
+      const isImage=IMG_MIME_RE.test(file.type||'')||/\.(png|jpe?g|webp|bmp)$/i.test(file.name);
+      if(isImage){
+        const {b64,mime}=await prepareImageB64(file);
         body={mode:'image',image_base64:b64,image_mime:mime};
       }else if(/\.(pdf|docx)$/i.test(file.name)){
+        const b64=await readAsB64(file);
         body={mode:'file',file_base64:b64,file_name:file.name};
       }else{inNote('只支持 PNG / JPG / WEBP / BMP 图片或 PDF / DOCX');return}
     }else{
@@ -1247,44 +1272,51 @@ async function drawIvQuestion(role,proj){
   try{
     const d=await api('/api/llm',{task:'interview_question',payload:{
       stage:stageName, mode:IV.mode==='pressure'?'pressure':'standard', role:role.slice(0,40),
+      project:String(proj||'').slice(0,600),
       last_answer:IV.qa.length?IV.qa[IV.qa.length-1].a.slice(0,200):'',
       gaps:IV.gaps, materials:IV.materials}});
     if(d&&d.data&&d.data.question)q=d.data.question;
   }catch(e){}
-  $('#ivResult').innerHTML+='<div class="card dark" id="ivQ"><div class="meta">'+(IV.stage+1)+' / 4 · '+esc(stageName)+' · '+esc(IV.mode==='standard'?'标准面':'压力面')+'</div>'+
+  // 用 beforeend 追加而非 innerHTML+=：后者会重建整段 DOM，把上一题绑定的事件处理器全部丢掉。
+  // 每题改用 class 而不是重复 id：重复 id 会让 querySelector 永远命中第一题的按钮/输入框。
+  const host=$('#ivResult');
+  host.insertAdjacentHTML('beforeend','<div class="card dark iv-q-card"><div class="meta">'+(IV.stage+1)+' / 4 · '+esc(stageName)+' · '+esc(IV.mode==='standard'?'标准面':'压力面')+'</div>'+
     '<div class="qa"><div class="qq" style="color:#f5f5f1">'+esc(q)+'</div>'+
     (IV.materials.length?'<div class="dim" style="color:#8d8d88;border-color:#2a2a2a">向量库素材：'+esc(IV.materials.map(m=>m.title||m.source_id).join(' / '))+'</div>':'')+'</div>'+
     '<div class="field" style="margin-top:18px"><label style="color:#c9c9c3">你的回答（引用自己的话，不用编）</label>'+
-    '<textarea id="ivAns" rows="4" placeholder="说清：做了什么、为什么、结果如何。"></textarea></div>'+
-    '<button class="btn btn-acid geo" id="ivSubmit">提交这一题 ↗</button></div>';
-  const sBtn=$('#ivSubmit'), ansEl=$('#ivAns');
-  sBtn.onclick=()=>submitIv(q,ansEl.value,sBtn,ansEl);
+    '<textarea class="iv-ans" rows="4" placeholder="说清：做了什么、为什么、结果如何。"></textarea></div>'+
+    '<button class="btn btn-acid geo iv-submit">提交这一题 ↗</button></div>');
+  const card=host.lastElementChild;
+  const sBtn=card.querySelector('.iv-submit'), ansEl=card.querySelector('.iv-ans');
+  sBtn.onclick=()=>submitIv(q,ansEl.value,sBtn,ansEl,card);
   // 生成题目后自动滚到新题，避免用户找不到作答位置
   sBtn.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
-async function submitIv(q,ans,sBtn,ansEl){
+async function submitIv(q,ans,sBtn,ansEl,qCard){
   if(IV.submitting)return;                       // 防连点：上一题反馈未加载完，直接忽略再次点击
-  const chk=typedAnswer(ansEl||$('#ivAns'),8);   // 必须用户真实填写：拒绝空值 + 拒绝照抄示例文字
+  const lastQ=()=>{const a=document.querySelectorAll('#ivResult .iv-q-card');return a[a.length-1]||null};
+  const chk=typedAnswer(ansEl||(lastQ()&&lastQ().querySelector('.iv-ans')),8);  // 必须用户真实填写
   if(!chk.ok){toast(chk.msg);return}
   ans=chk.val;
   IV.submitting=true;                            // 立刻上锁，整段流程只跑一次
-  const btn=sBtn||$('#ivSubmit');
+  const btn=sBtn||(lastQ()&&lastQ().querySelector('.iv-submit'));
   if(btn){btn.disabled=true;btn.textContent='提交中…'}   // 即时反馈：一次点击机会 + 加载态
   let fb=null;
   try{
     try{
-      fb=await api('/api/llm',{task:'answer_feedback',payload:{question:q.slice(0,200),answer:ans.slice(0,400),mode:IV.mode,gaps:IV.gaps,materials:IV.materials}});
+      fb=await api('/api/llm',{task:'answer_feedback',payload:{question:q.slice(0,200),answer:ans.slice(0,400),project:String($('#ivProj').value||'').trim().slice(0,600),mode:IV.mode,gaps:IV.gaps,materials:IV.materials}});
     }catch(e){fb=null}
     const feedback=fb&&fb.data?fb.data.feedback:'已记录。建议按「背景 → 动作 → 结果」补一句可核对的产出。';
     const tip=fb&&fb.data?fb.data.tip:'下一题试着说清你当时的判断依据。';
     IV.qa.push({q,a:ans,feedback,tip});
-    const qCard=$('#ivQ');
-    qCard.insertAdjacentHTML('afterend','<div class="card"><div class="meta" style="margin-bottom:10px">逐题反馈 · 只引用你的原话</div>'+
+    const card=qCard||(btn&&btn.closest('.iv-q-card'));
+    if(card)card.insertAdjacentHTML('afterend','<div class="card"><div class="meta" style="margin-bottom:10px">逐题反馈 · 只引用你的原话</div>'+
       '<div class="quote">“'+esc(ans.slice(0,120))+'”</div>'+
       '<div class="dim"><b>反馈</b>'+esc(feedback)+'</div><div class="dim"><b>下一步</b>'+esc(tip)+'</div></div>');
     // 自动下滑到刚生成的反馈内容（afterend 插入，紧邻的下一个兄弟即新反馈卡）
-    const fbEl=qCard.nextElementSibling;
+    const fbEl=card&&card.nextElementSibling;
     if(fbEl&&fbEl.scrollIntoView)fbEl.scrollIntoView({behavior:'smooth',block:'center'});
+    if(btn){btn.disabled=true;btn.textContent='已提交 ✓'}
     if(IV.stage<3){
       IV.stage++;
       await drawIvQuestion($('#ivRole').value.trim()||'目标岗位',$('#ivProj').value.trim());
@@ -1297,7 +1329,7 @@ async function submitIv(q,ans,sBtn,ansEl){
 }
 async function finishIv(){
   let report=null;
-  try{report=await api('/api/llm',{task:'report',payload:{role:($('#ivRole').value.trim()||'目标岗位').slice(0,80),turns:IV.qa.length,mode:IV.mode,gaps:IV.gaps,materials:IV.materials}})}catch(e){report=null}
+  try{report=await api('/api/llm',{task:'report',payload:{role:($('#ivRole').value.trim()||'目标岗位').slice(0,80),project:String($('#ivProj').value||'').trim().slice(0,600),turns:IV.qa.length,mode:IV.mode,gaps:IV.gaps,materials:IV.materials}})}catch(e){report=null}
   const advice=report&&report.data?report.data.advice:['结构：每题按背景→动作→结果三段讲。','证据：给一个可核对的产出或指标。','复盘：准备一条你主动收敛范围的判断。'];
   const anchors=report&&report.data?report.data.anchors:['把「负责数据分析」改成「用 SQL 汇总三个月订单，输出区域看板」。'];
   const bars=IV.qa.map((x,i)=>'<div class="dim"><b>第 '+(i+1)+' 题</b>结构 '+Math.min(5,3+(x.a.length>60?1:0))+'/5 · 证据 '+Math.min(5,2+(/\d|%|结果|提升|完成/.test(x.a)?2:0))+'/5</div>').join('');

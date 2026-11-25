@@ -67,17 +67,21 @@ def _retrieve_dual(state: InterviewState) -> dict[str, Any]:
     return {"job_materials": job, "talk_materials": talk, "materials": mats, "trace": trace}
 
 
-def _gen_question(state: InterviewState, connection) -> dict[str, Any]:
+def _gen_question(state: InterviewState, connection, project: str = "") -> dict[str, Any]:
     task = "interview_question"
     stage = int(state.get("stage") or 0)
     # 缺口规则：项目追问/压力面强制从 gaps 挑一项（复用现有 prompt 规则）
     hints = ""
     if stage in (1, 2) and state.get("gaps"):
         hints = "必须围绕以下补学缺口之一发问（不照念、不说成用户已会）：" + "；".join(state["gaps"][:4]) + "。"
+    # 解析带入的项目即用户真实项目：项目追问阶段优先围绕它，缺口作为追问切口。
+    if project and stage in (0, 1):
+        hints += "用户真实项目：%s。围绕其技术栈 / 动作 / 结果发问，不得当成外部素材或当成用户没做过。" % project[:600]
     payload = {
         "stage": STAGES[stage] if 0 <= stage < len(STAGES) else STAGES[0],
         "mode": state.get("mode") or "standard",
         "role": str(state.get("role") or "")[:40],
+        "project": project[:600],
         "last_answer": str(state.get("last_answer") or "")[:200],
         "gaps": list(state.get("gaps") or []),
         "materials": list(state.get("materials") or []),
@@ -86,22 +90,24 @@ def _gen_question(state: InterviewState, connection) -> dict[str, Any]:
     return _call(task, payload, connection, state, "question")
 
 
-def _gen_feedback(state: InterviewState, connection) -> dict[str, Any]:
+def _gen_feedback(state: InterviewState, connection, project: str = "") -> dict[str, Any]:
     task = "answer_feedback"
     payload = {
         "question": str(state.get("question") or "")[:200],
         "answer": str(state.get("answer") or "")[:400],
         "mode": state.get("mode") or "standard",
+        "project": project[:600],
         "gaps": list(state.get("gaps") or []),
         "materials": list(state.get("materials") or []),
     }
     return _call(task, payload, connection, state, "feedback")
 
 
-def _gen_report(state: InterviewState, connection) -> dict[str, Any]:
+def _gen_report(state: InterviewState, connection, project: str = "") -> dict[str, Any]:
     task = "report"
     payload = {
         "role": str(state.get("role") or "")[:80],
+        "project": project[:600],
         "turns": int(state.get("turns") or 0),
         "mode": state.get("mode") or "standard",
         "gaps": list(state.get("gaps") or []),
@@ -154,13 +160,14 @@ def _validate(state: InterviewState) -> dict[str, Any]:
     return {"data": data, "validated": bool(data), "trace": trace}
 
 
-def build_graph(connection=None, mode: str = "question"):
+def build_graph(connection=None, mode: str = "question", project: str = ""):
     from langgraph.graph import StateGraph, START, END
     g = StateGraph(InterviewState)
     g.add_node("load_gaps", _load_gaps)
     g.add_node("retrieve_dual", _retrieve_dual)
     gen = {"question": _gen_question, "feedback": _gen_feedback, "report": _gen_report}[mode]
-    g.add_node("generate", lambda s: gen(s, connection))
+    # project 只作为闭包参数进生成节点，不写进 state / checkpointer（原文不落盘红线）
+    g.add_node("generate", lambda s: gen(s, connection, project))
     g.add_node("validate", _validate)
     g.add_edge(START, "load_gaps")
     g.add_edge("load_gaps", "retrieve_dual")
@@ -171,8 +178,8 @@ def build_graph(connection=None, mode: str = "question"):
 
 
 def _run(mode: str, state_in: dict[str, Any], connection=None,
-         thread_id: str | None = None) -> dict[str, Any]:
-    app = build_graph(connection, mode).compile(checkpointer=_checkpointer())
+         thread_id: str | None = None, project: str = "") -> dict[str, Any]:
+    app = build_graph(connection, mode, project).compile(checkpointer=_checkpointer())
     tid = thread_id or ("iv-lg-" + uuid.uuid4().hex[:16])
     out = app.invoke(state_in, config={"recursion_limit": 8,
                                        "configurable": {"thread_id": tid}}, )
@@ -193,31 +200,33 @@ def _run(mode: str, state_in: dict[str, Any], connection=None,
 
 def run_question(role: str, stage: int = 0, mode: str = "standard", gaps: list | None = None,
                  job_materials: list | None = None, talk_materials: list | None = None,
-                 last_answer: str = "", connection=None, thread_id: str | None = None) -> dict[str, Any]:
-    """出题：首题或逐题（stage 0..3）。gaps 进状态，仅项目追问/压力面用于发问。"""
+                 last_answer: str = "", project: str = "", connection=None,
+                 thread_id: str | None = None) -> dict[str, Any]:
+    """出题：首题或逐题（stage 0..3）。gaps 进状态，仅项目追问/压力面用于发问。
+    project 为解析/自填的真实项目，作为闭包参数注入生成节点，不进 checkpointer。"""
     return _run("question", {
         "task": "interview_question", "role": role, "stage": int(stage), "mode": mode,
         "gaps": list(gaps or []), "job_materials": list(job_materials or []),
         "talk_materials": list(talk_materials or []), "last_answer": str(last_answer or "")[:200],
         "stage_name": STAGES[int(stage)] if 0 <= int(stage) < len(STAGES) else STAGES[0],
         "trace": [],
-    }, connection, thread_id)
+    }, connection, thread_id, project=project)
 
 
 def run_feedback(question: str, answer: str, gaps: list | None = None,
-                 materials: list | None = None, mode: str = "standard",
+                 materials: list | None = None, mode: str = "standard", project: str = "",
                  connection=None, thread_id: str | None = None) -> dict[str, Any]:
     """逐题反馈：只接收回答摘要（前 400 字），不把完整原文存进状态。"""
     return _run("feedback", {
         "task": "answer_feedback", "question": str(question or "")[:200],
         "answer": str(answer or "")[:400], "gaps": list(gaps or []),
         "materials": list(materials or []), "mode": mode, "trace": [],
-    }, connection, thread_id)
+    }, connection, thread_id, project=project)
 
 
 def run_report(role: str, qa: list | None = None, gaps: list | None = None,
                materials: list | None = None, turns: int = 0, mode: str = "standard",
-               connection=None, thread_id: str | None = None) -> dict[str, Any]:
+               project: str = "", connection=None, thread_id: str | None = None) -> dict[str, Any]:
     """报告：对照缺口生成建议，qa 只保留摘要字段。"""
     qa_brief = [{"q": str(x.get("q", ""))[:120], "a": str(x.get("a", ""))[:120]}
                 for x in (qa or []) if isinstance(x, dict)]
@@ -225,7 +234,7 @@ def run_report(role: str, qa: list | None = None, gaps: list | None = None,
         "task": "report", "role": role, "turns": int(turns),
         "gaps": list(gaps or []), "qa": qa_brief,
         "materials": list(materials or []), "mode": mode, "trace": [],
-    }, connection, thread_id)
+    }, connection, thread_id, project=project)
 
 
 def status() -> dict[str, Any]:
