@@ -156,7 +156,8 @@ def llm_route(req: LLMRequest, request: Request):
         # AGENT_FRAMEWORK=langgraph 时按任务分发到对应状态图；异常自动降级 legacy。
         # 返回形状与旧链路完全一致，前端零改动。
         import agents.dispatch as dispatch
-        result = dispatch.run(req.task, req.payload, connection=conn)
+        result = dispatch.run(req.task, req.payload, connection=conn,
+                              sub=(ident.get("sub") if ident else None))
         privacy.audit("agent_invoke", detail="task %s · framework %s · %d fields" % (
             req.task, result.get("framework", "legacy"), len(req.payload or {})))
         return result
@@ -229,3 +230,41 @@ def my_llm_test(request: Request):
     except Exception:
         return fail(502, "USER_LLM_TEST_FAILED", "个人 API 调用未成功；密钥不会被回显")
     return {"ok": True, "tested": True}
+
+# ---------------------------------------------------------------------------
+# 跨会话画像与学习进度（技术文档 5.2）：按登录用户隔离，只存摘要，可清除。
+# ---------------------------------------------------------------------------
+@router.get("/api/me/profile")
+def my_profile(request: Request):
+    ident = _require_identity(request)
+    import user_profile
+    return user_profile.public_view(ident["sub"])
+
+
+@router.post("/api/me/profile/progress")
+def my_profile_progress(request: Request, body: dict):
+    """阶段级进度勾选：skill + week + done；只改画像里的一个布尔。"""
+    ident = _require_identity(request)
+    import user_profile
+    skill = str(body.get("skill") or "")[:80]
+    week = body.get("week")
+    done = bool(body.get("done"))
+    if not skill or not isinstance(week, int) or not (1 <= week <= 16):
+        return fail(400, "BAD_PROGRESS", "skill 与 week(1-16) 不合法")
+    return {"ok": True, "profile": user_profile.public_view(
+        ident["sub"])["profile"], "progress": user_profile.mark_progress(
+        ident["sub"], skill, week, done)["learning"]["progress"]}
+
+
+@router.post("/api/me/profile/clear")
+def my_profile_clear(request: Request):
+    ident = _require_identity(request)
+    import user_profile
+    removed = user_profile.clear(ident["sub"])
+    return {"ok": True, "removed": removed, "residual": "none (hash-keyed local file deleted)"}
+
+
+@router.get("/api/me/profile/status")
+def my_profile_status():
+    import user_profile
+    return {"ok": True, **user_profile.status()}

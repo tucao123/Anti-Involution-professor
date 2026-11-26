@@ -15,12 +15,16 @@ from . import framework
 from .fallback import legacy_generate
 
 
-def run(task: str, payload: dict[str, Any], connection: dict[str, Any] | None = None) -> dict[str, Any]:
-    """按框架开关分发。返回与 llm_route 同形状结果；异常向上抛 LLMUnavailable 由路由转码。"""
+def run(task: str, payload: dict[str, Any], connection: dict[str, Any] | None = None,
+        sub: str | None = None) -> dict[str, Any]:
+    """按框架开关分发。返回与 llm_route 同形状结果；异常向上抛 LLMUnavailable 由路由转码。
+
+    sub 为登录用户身份标识，仅用于画像回写；画像失败不得影响生成主链路。
+    """
     if framework() != "langgraph":
         return legacy_generate(task, payload, connection)
     try:
-        return _graph_run(task, payload, connection)
+        return _graph_run(task, payload, connection, sub)
     except llm.LLMUnavailable:
         raise  # 明确的合规/不可用错误，交路由返回对应错误码
     except Exception:
@@ -28,11 +32,13 @@ def run(task: str, payload: dict[str, Any], connection: dict[str, Any] | None = 
         return legacy_generate(task, payload, connection)
 
 
-def _graph_run(task: str, payload: dict[str, Any], connection) -> dict[str, Any]:
+def _graph_run(task: str, payload: dict[str, Any], connection, sub: str | None = None) -> dict[str, Any]:
     p = dict(payload or {})
     if task == "insight":
         from .insight_graph import run as graph_run
-        return graph_run(p, connection)
+        result = graph_run(p, connection)
+        _profile_insight(sub, p, result)
+        return result
     if task == "coach":
         from .coach_graph import run as graph_run
         return graph_run(
@@ -41,6 +47,13 @@ def _graph_run(task: str, payload: dict[str, Any], connection) -> dict[str, Any]
             materials=p.get("materials") or [],
             history=p.get("history") or [],
             connection=connection,
+        )
+    if task == "learning_path":
+        from .learning_graph import run as graph_run
+        return graph_run(
+            gaps=p.get("gaps") or [], role=p.get("role") or "",
+            career_context=p.get("career_context") or "",
+            materials=p.get("materials") or [], connection=connection,
         )
     if task == "interview_question":
         from .interview_graph import run_question
@@ -58,16 +71,18 @@ def _graph_run(task: str, payload: dict[str, Any], connection) -> dict[str, Any]
         )
     if task == "answer_feedback":
         from .interview_graph import run_feedback
-        return run_feedback(
+        result = run_feedback(
             question=p.get("question") or "", answer=p.get("answer") or "",
             gaps=p.get("gaps") or [], materials=p.get("materials") or [],
             mode="pressure" if p.get("mode") == "pressure" else "standard",
             project=p.get("project") or "",
             connection=connection,
         )
+        _profile_feedback(sub, p, result)
+        return result
     if task == "report":
         from .interview_graph import run_report
-        return run_report(
+        result = run_report(
             role=p.get("role") or "", qa=p.get("qa") or p.get("turns_qa") or [],
             gaps=p.get("gaps") or [], materials=p.get("materials") or [],
             turns=p.get("turns") or 0,
@@ -75,8 +90,57 @@ def _graph_run(task: str, payload: dict[str, Any], connection) -> dict[str, Any]
             project=p.get("project") or "",
             connection=connection,
         )
+        _profile_report(sub, p, result)
+        return result
     # 未知任务走 legacy（保持原有 UNKNOWN_TASK 错误语义）
     return legacy_generate(task, p, connection)
+
+
+def _profile_insight(sub: str | None, payload: dict[str, Any], result: dict[str, Any]) -> None:
+    """洞察完成 → 画像增量更新（目标岗位 / 技能基线 / 历史差距）。失败不影响主链路。"""
+    if not sub:
+        return
+    try:
+        import user_profile
+        data = result.get("data") or {}
+        gaps = [str(x) for x in (data.get("focus") or []) if str(x).strip()][:8]
+        skills = payload.get("skills") or []
+        if isinstance(skills, str):
+            import re
+            skills = [s for s in re.split(r"[,，、]", skills) if s.strip()]
+        user_profile.update_from_insight(
+            sub, role=str(payload.get("target_role") or "")[:80],
+            skills=[str(s)[:40] for s in (skills or [])][:12], gaps=gaps)
+    except Exception:
+        pass
+
+
+def _profile_feedback(sub: str | None, payload: dict[str, Any], result: dict[str, Any]) -> None:
+    """逐题反馈回流：把薄弱项写进画像掌握度（摘要，非回答原文）。"""
+    if not sub:
+        return
+    try:
+        import user_profile
+        data = result.get("data") or {}
+        feedback = str(data.get("feedback") or "")
+        skill = str(payload.get("question") or "")[:40] or "本轮回答"
+        user_profile.update_from_interview(sub, feedback=feedback, skill=skill)
+    except Exception:
+        pass
+
+
+def _profile_report(sub: str | None, payload: dict[str, Any], result: dict[str, Any]) -> None:
+    """面试报告回流：建议文本 + gaps 写入画像，供下次学习路径校准起点。"""
+    if not sub:
+        return
+    try:
+        import user_profile
+        data = result.get("data") or {}
+        advice = "；".join(str(x) for x in (data.get("advice") or [])[:3])[:120]
+        user_profile.update_from_interview(
+            sub, feedback=advice, gaps=payload.get("gaps") or [], skill="面试报告")
+    except Exception:
+        pass
 
 
 _STAGE_NAMES = ("自我介绍", "项目追问", "压力面", "反问")

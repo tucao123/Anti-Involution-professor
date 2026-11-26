@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field
 from .common import *  # noqa: F401,F403
 from .common import (_optional, _metrics, _set_session_cookie, _require_identity,
                      _privacy_identity, _privacy_owns, _need)  # noqa: F401
@@ -80,6 +81,43 @@ def local_vlm_extract(req: LocalVLMExtractRequest):
         "note": "本机模型完成识别，图片 / 文件 / 原文不落盘、不入库、不上传；"
                 "字段已过个人信息与画像语义双校验。请核对结果后再使用。",
     }
+
+class ResumePolishRequest(BaseModel):
+    """字段已在浏览器本地脱敏（姓名 / 电话 / 邮箱换成占位符）后才允许提交。"""
+    model_config = ConfigDict(extra="forbid")
+    target_role: str = Field(default="", max_length=80)
+    summary: str = Field(default="", max_length=1200)
+    experiences: list[str] = Field(default_factory=list, max_length=12)
+    skills: str = Field(default="", max_length=800)
+    selected: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
+
+
+@router.post("/api/resume-polish")
+def resume_polish(req: ResumePolishRequest):
+    """本地润色：原文不出机、不落盘；请求与输出双向过 PII 闸门。"""
+    payload = {"target_role": req.target_role, "summary": req.summary,
+               "experiences": req.experiences, "skills": req.skills, "selected": req.selected}
+    if privacy.scan_pii(payload):
+        privacy.audit("resume_polish_rejected", detail="PII_IN_PAYLOAD")
+        return fail(403, "PII_BLOCKED", "内容含个人信息或联系方式，请先在浏览器本地脱敏")
+    try:
+        data = local_vlm.polish(payload)
+    except local_vlm.LocalVLMUnavailable as exc:
+        code = str(exc)
+        privacy.audit("resume_polish_unavailable", detail=code)
+        return fail(503, code, local_vlm.unavailable_message(code))
+    polished = data.get("polished") or {}
+    diagnostics = data.get("diagnostics") or []
+    if privacy.scan_pii({"polished": polished, "diagnostics": diagnostics}):
+        privacy.audit("resume_polish_output_rejected", detail="PII_IN_OUTPUT")
+        return fail(400, "OUTPUT_CONTAINS_PERSONAL_DATA", "模型输出含个人信息，已整批拒绝")
+    if len(polished.get("experiences") or []) != len(req.experiences):
+        return fail(400, "POLISH_COUNT_MISMATCH", "经历条数与输入不一致，已拒绝该结果")
+    return {"ok": True, "engine": "local-vlm", "model": local_vlm.model_name(),
+            "data_leaves_device": False, "polished": polished,
+            "diagnostics": diagnostics, "note": data.get("note") or "",
+            "retention": {"raw_text": "none", "generated_file": "none"}}
+
 
 @router.get("/api/local-vlm/status")
 def local_vlm_status():

@@ -18,6 +18,8 @@ __pycache__/
 
 # 运行时产生的聚合快照与隐私数据（不含原始 JD / 不含密钥）
 .privacy/
+.profiles/
+.templates/
 .rag/
 .stores/
 

@@ -41,7 +41,9 @@ DEFAULTS: dict[str, str] = {
     "AGENT_FRAMEWORK": "langgraph",   # langgraph 状态图 | legacy 固定链路（缺依赖自动降级）
     "QWEN_BASE_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
     "QWEN_MODEL": "qwen-plus",
-    "QWEN_TIMEOUT": "30",
+    # 复杂结构化任务（学习路径 / 报告，最长输出 2200 tokens）在 qwen-plus 上耗时波动大，
+    # 实测 28–36s，30s 会偶发撞线触发降级 502；放宽到 120s 留足余量。
+    "QWEN_TIMEOUT": "120",
     # ---- 本地多模态模型（Ollama / Qwen3-VL，图片不出机） ----
     "LOCAL_VLM_BASE_URL": "http://127.0.0.1:11434",
     "LOCAL_VLM_API_STYLE": "ollama",   # ollama 原生 /api/chat（默认，think 控制可靠）| openai /v1/chat/completions

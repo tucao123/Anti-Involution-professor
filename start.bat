@@ -26,6 +26,17 @@ if not exist ".env" (
   echo [ZHIYIN]       To enable: copy .env.example to .env, fill QWEN_API_KEY, set LLM_ENABLED=true.
 )
 
+if exist ".ollama-runtime\ollama.exe" (
+  netstat -ano | findstr ":11434" | findstr "LISTENING" >nul
+  if errorlevel 1 (
+    echo [ZHIYIN] Starting bundled Ollama with .ollama-models ...
+    set "OLLAMA_MODELS=%CD%\.ollama-models"
+    start "ZHIYIN-Ollama" /min ".ollama-runtime\ollama.exe" serve
+  )
+) else (
+  echo [ZHIYIN] NOTE: bundled Ollama not found; parsing needs ollama on 127.0.0.1:11434.
+)
+
 echo [ZHIYIN] Phase 3: A1 coach / A2 browser voice / A3 GitHub metadata / A4 hybrid RRF.
 echo [ZHIYIN] Optional components (BGE / LangGraph / stores / Celery) degrade gracefully.
 echo [ZHIYIN] If WorkBuddy's bundled Python was upgraded it may wipe site-packages;

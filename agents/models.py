@@ -26,7 +26,7 @@ def resolve_credential(connection: dict[str, Any] | None) -> dict[str, Any] | No
         model = str(connection.get("model") or "")
         timeout = int(connection.get("timeout") or 30)
         if not (key and base.startswith(("https://", "http://127.0.0.1", "http://localhost"))
-                and model and 3 <= timeout <= 60):
+                and model and 3 <= timeout <= 180):
             return None
         return {"api_key": key, "base_url": base, "model": model,
                 "timeout": timeout, "scope": "user"}
@@ -56,7 +56,9 @@ def build_chat_model(cred: dict[str, Any], temperature: float = 0.4):
         model=cred["model"],
         temperature=temperature,
         timeout=cred["timeout"],
-        max_retries=0,
+        # 上游 qwen-plus 偶发超时/限流是瞬时抖动，重试一次即可恢复；
+        # 0 会让首次抖动直接走 legacy 降级，用户看到「离线演示模式」。
+        max_retries=1,
     )
 
 
@@ -77,10 +79,11 @@ def structured_call(task: str, system_prompt: str, instruction: str, payload: di
     schema = llm.SCHEMAS.get(task)
     if not schema:
         return {"ok": False, "reason": "UNKNOWN_TASK"}
+    model_requested = False   # 只有真正向端点发起请求才登记网关状态，避免闸门拦截误判端点不可用
     try:
         # 外发闸门：与 legacy 同一套 PII/C 级拦截，绝不绕过
         llm.assert_outbound_safe(payload)
-        model = build_chat_model(cred, temperature=0.25 if task == "insight" else 0.4)
+        model = build_chat_model(cred, temperature=0.25 if task in ("insight", "learning_path") else 0.4)
         # json_schema = OpenAI Structured Output API：schema 由服务端强制，
         # 返回的是 Pydantic 实例（而非靠 prompt 约定的 json_mode）。
         structured = model.with_structured_output(schema, method="json_schema")
@@ -89,6 +92,7 @@ def structured_call(task: str, system_prompt: str, instruction: str, payload: di
              "output_schema": schema.model_json_schema(), "payload": payload},
             ensure_ascii=False,
         ) + "\n请严格按 output_schema 以 JSON 格式输出。"
+        model_requested = True
         result = structured.invoke([
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
@@ -96,12 +100,17 @@ def structured_call(task: str, system_prompt: str, instruction: str, payload: di
         data = result.model_dump() if hasattr(result, "model_dump") else dict(result)
         # 结构化输出已是 Pydantic 实例，这里再过一次现有校验（术语替换/裁剪）保持等价
         data = llm.validate_output(task, data)
+        # 请求成功且校验通过后登记，与 legacy 路径一致，last_call_ok 才反映端点真实可用性
+        llm.note_qwen_call(True)
         # provider 语义与 legacy llm_route 保持一致：服务端="qwen"、用户自带=其 provider；
         # 凭据来源单独放 credential_scope（"server"/"user"），不混进 provider 字段。
         provider = (connection or {}).get("provider", "qwen") if connection else "qwen"
         return {"ok": True, "data": data, "provider": provider,
                 "credential_scope": cred["scope"], "model": cred["model"]}
     except Exception as exc:
+        # 只登记真实请求的结果；闸门/配置类异常（model_requested=False）不污染端点状态
+        if model_requested:
+            llm.note_qwen_call(False)
         return {"ok": False, "reason": type(exc).__name__, "error": str(exc)[:120]}
 
 

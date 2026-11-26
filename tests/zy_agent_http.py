@@ -50,6 +50,9 @@ def main():
     cases = [
         ("insight", {"sample_text": "SQL：样本常提到", "skills": ["SQL"], "target_role": "数据分析实习生", "materials": []}, "reading"),
         ("coach", {"message": "我想补SQL", "career_context": "数据分析实习生", "intent": "补SQL", "history": [], "materials": []}, "answer"),
+        ("learning_path", {"gaps": ["SQL分组统计"], "role": "数据分析实习生",
+                           "career_context": "技能方向：Python", "pace": "每周 6 小时",
+                           "materials": [{"title": "样本1", "text": "岗位要求按维度汇总数据并说明口径"}]}, "stacks"),
         ("interview_question", {"stage": "自我介绍", "mode": "standard", "role": "数据分析实习生", "gaps": [], "materials": []}, "question"),
         ("answer_feedback", {"question": "讲讲项目", "answer": "我做过数据分析项目用SQL", "mode": "standard", "gaps": [], "materials": []}, "feedback"),
         ("report", {"role": "数据分析实习生", "turns": 1, "gaps": [], "qa": [], "materials": []}, "advice"),

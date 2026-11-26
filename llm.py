@@ -21,7 +21,7 @@ import json
 import re
 import urllib.error
 import urllib.request
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -79,6 +79,16 @@ kind=job_info 表示岗位能力要求，kind=interview_talk 表示通用面试�
 4. 禁止出现「交给工具」「靠人」「更依赖人」「自动化」「岗位被替代」等说法。
 5. 信息不足时，基于用户已填岗位字段给通用但可执行的做法，不编造片段里的具体事实。"""
 
+LEARNING_PATH_SYSTEM_PROMPT = """你是「职引者 ZHIYIN」的岗位学习方向助手。
+任务：根据用户的目标岗位、补学缺口与岗位样本，给出 2–8 个技术栈，按「先基础、后应用」排成学习顺序。每项只写技术 / 工具 / 方法名、一句为什么学（why）和第几步（step）。
+
+输出硬限制：
+1. 只输出 payload.output_schema 指定的 JSON。严禁输出链接 / URL、周次、每周小时、课程名、书籍名、机构名、价格、课时、证书、里程碑、验收产出、优先级、依赖编号。
+2. stacks 里只写可学习的技术 / 工具 / 方法，例如 Python、SQL、pandas、Git；不写「沟通能力」「抗压能力」这类空泛软技能，也不把「本周写 3 条 SQL」这种动作短句当技术名。
+2b. step 是从 1 开始递增的整数，表示学习先后。确实可以同时起步、互不依赖的技术（如 Python 与 SQL）写同一个 step 作为并行分支；有先后依赖的写不同 step。不要把所有项都塞进同一个 step，也不要无依据地把并行项拆开。
+3. note 与每项的 why 必须对应 payload.role / career_context / gaps / materials 里出现的信息，不得凭空断言岗位硬性要求，不引用公司名、地点、薪酬、岗位编号或样本原文数字。payload.materials 为空时，note 必须明说「本次岗位样本不足，按岗位方向给通用方向」。
+4. 只给方向和顺序，不承诺周期与具体产出，不制造焦虑，不预测薪资 / 录用。"""
+
 INTERVIEW_SYSTEM_PROMPT = """你是「职引者 ZHIYIN」的面试专家 agent。
 payload.materials 同时来自两个 D 级脱敏索引：
 - kind=job_info：岗位能力要求，用来对齐追问或反馈该考什么；
@@ -90,12 +100,13 @@ payload.gaps（可能为空）是用户在「洞察对齐」里得到的补学�
 TASK_SYSTEM_PROMPTS = {
     "insight": INSIGHT_SYSTEM_PROMPT,
     "coach": COACH_SYSTEM_PROMPT,
+    "learning_path": LEARNING_PATH_SYSTEM_PROMPT,
     "interview_question": INTERVIEW_SYSTEM_PROMPT,
     "answer_feedback": INTERVIEW_SYSTEM_PROMPT,
     "report": INTERVIEW_SYSTEM_PROMPT,
 }
 
-TASK_KINDS = ("insight", "coach", "interview_question", "answer_feedback", "report")
+TASK_KINDS = ("insight", "coach", "learning_path", "interview_question", "answer_feedback", "report")
 
 TASKS = {
     "insight": (
@@ -118,6 +129,17 @@ TASKS = {
         "materials 只作方向与表达结构佐证：不复述原文、不提公司名/地点/薪酬、不当成用户经历。"
         "禁止预测薪资或录用、禁说交给工具/靠人/自动化、不制造焦虑。信息不足时给通用但具体的动作。"
         '输出 JSON：{"answer":"...","focus":["...","..."]}'
+    ),
+    "learning_path": (
+        "基于 payload.gaps（洞察对齐给出的补学缺口短句）、payload.role（目标岗位）、"
+        "payload.career_context（用户岗位背景摘要）和 payload.materials（岗位样本脱敏片段，只作方向证据），"
+        "把缺口归一化为可学习的技术栈名，按先基础后应用给出 2–8 项学习顺序。"
+        "每项写 name、why 和 step；step 从 1 起递增，可同时起步的并行技术写相同 step，有依赖的写不同 step。"
+        "why 须对应岗位方向或样本里提到的能力，不引用公司名、地点、薪酬、"
+        "岗位编号（如 J12345）或样本原文数字。materials 为空时 note 必须明说"
+        "「本次岗位样本不足，按岗位方向给通用方向」。"
+        "严禁输出链接 / URL、周次、课时、课程名、书籍、机构、价格、证书、里程碑、验收产出、优先级、依赖编号。"
+        '输出 JSON：{"role":"...","note":"...","stacks":[{"name":"...","why":"...","step":1}]}'
     ),
     "interview_question": (
         "你是模拟面试官。payload 给出当前环节 stage、语气参数 mode、目标岗位 role、上一轮回答，"
@@ -182,6 +204,24 @@ class CoachAnswer(StrictModel):
                                      description="2–3 条本周可执行的短动作")
 
 
+class TechItem(StrictModel):
+    name: Annotated[str, Field(min_length=2, max_length=40)] = Field(
+        description="一项可学习的技术栈 / 工具 / 方法名")
+    why: Annotated[str, Field(min_length=8, max_length=160)] = Field(
+        description="一句话说明为什么这个岗位要学它")
+    step: Annotated[int, Field(ge=1, le=8)] = Field(
+        default=1, description="第几步（从 1 起）；相同数字表示并行分支，放在同一行")
+
+
+class LearningPathOutput(StrictModel):
+    role: Annotated[str, Field(min_length=2, max_length=80)] = Field(
+        description="对齐的目标岗位方向")
+    note: Annotated[str, Field(min_length=8, max_length=260)] = Field(
+        description="匹配依据；无岗位证据时须明说按岗位方向推测")
+    stacks: list[TechItem] = Field(min_length=2, max_length=8,
+                                   description="按建议学习顺序排列的技术栈")
+
+
 class InterviewQuestion(StrictModel):
     question: Text = Field(description="当前环节的下一句提问")
 
@@ -199,6 +239,7 @@ class ReportSuggestions(StrictModel):
 SCHEMAS: dict[str, type[StrictModel]] = {
     "insight": InsightReading,
     "coach": CoachAnswer,
+    "learning_path": LearningPathOutput,
     "interview_question": InterviewQuestion,
     "answer_feedback": AnswerFeedback,
     "report": ReportSuggestions,
@@ -260,7 +301,7 @@ def generate(task: str, payload: dict[str, Any],
         model = str(connection.get("model") or "")
         timeout = int(connection.get("timeout") or 30)
         if not (key and base.startswith(("https://", "http://127.0.0.1", "http://localhost"))
-                and model and 3 <= timeout <= 60):
+                and model and 3 <= timeout <= 180):
             raise LLMUnavailable("USER_LLM_CONFIG_INVALID")
         credential_source = "user"
     else:
@@ -288,8 +329,8 @@ def generate(task: str, payload: dict[str, Any],
             {"role": "system", "content": TASK_SYSTEM_PROMPTS.get(task, SYSTEM_PROMPT)},
             {"role": "user", "content": user_content + "\n请严格按 output_schema 以 JSON 格式输出。"},
         ],
-        "temperature": 0.25 if task == "insight" else 0.4,
-        "max_tokens": 420 if task == "insight" else 900,
+        "temperature": 0.25 if task in ("insight", "learning_path") else 0.4,
+        "max_tokens": 420 if task == "insight" else (1000 if task == "learning_path" else 900),
         "stream": False,
     }
     headers = {

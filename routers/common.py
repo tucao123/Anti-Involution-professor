@@ -63,7 +63,7 @@ LongText = Annotated[str, Field(min_length=10, max_length=900)]
 
 class LLMRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    task: Literal["insight", "coach", "interview_question", "answer_feedback", "report"]
+    task: Literal["insight", "coach", "learning_path", "interview_question", "answer_feedback", "report"]
     payload: dict[str, Any] = Field(default_factory=dict, description="只含演示数据或用户文本，不含凭据")
 
 class LocalVLMExtractRequest(BaseModel):

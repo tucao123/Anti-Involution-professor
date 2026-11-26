@@ -48,7 +48,7 @@ def status() -> dict[str, Any]:
         "framework": framework(),
         "langgraph_available": available(),
         "configured": _configured_mode(),
-        "graphs": ["insight", "coach", "interview"],
+        "graphs": ["insight", "coach", "learning_path", "interview"],
         "fallback": "legacy llm.generate + local rule engine",
     }
 

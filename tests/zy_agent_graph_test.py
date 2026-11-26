@@ -36,14 +36,16 @@ def main():
     ok("langgraph 可用", agents.available())
     ok("默认框架 langgraph", agents.framework() in ("langgraph", "legacy"))
     st = agents.status()
-    ok("状态含三图", st.get("graphs") == ["insight", "coach", "interview"], str(st))
+    ok("状态含四图", st.get("graphs") == ["insight", "coach", "learning_path", "interview"], str(st))
 
     # 图结构
     from agents.insight_graph import build_graph as ig
     from agents.coach_graph import build_graph as cg
+    from agents.learning_graph import build_graph as lgf
     from agents.interview_graph import build_graph as vg
     ok("洞察图节点", set(ig().nodes) >= {"extract_fields", "retrieve", "generate", "validate"})
     ok("辅导图节点", set(cg().nodes) >= {"intent", "retrieve", "decide", "answer", "validate"})
+    ok("定向学习图节点", set(lgf().nodes) >= {"retrieve", "generate", "validate"})
     ok("面试图节点", set(vg("question").nodes) >= {"load_gaps", "retrieve_dual", "generate", "validate"})
 
     # 状态字段完整性（LangGraph 只保留声明字段，曾因 answer 未声明导致丢失）
@@ -51,6 +53,9 @@ def main():
     for f in ("role", "mode", "stage", "gaps", "job_materials", "talk_materials",
               "qa", "answer", "last_answer", "question", "report", "feedback"):
         ok("状态字段 %s" % f, f in InterviewState.__annotations__)
+    from agents.state import LearningState
+    for f in ("gaps", "role", "career_context", "parsed_profile", "skills", "pace", "materials"):
+        ok("学习状态字段 %s" % f, f in LearningState.__annotations__)
 
     # 合规工具
     from agents.tools import TOOLS, check_outbound
@@ -100,6 +105,61 @@ def main():
     ok("answer 正确进状态", captured.get("answer") == "我的真实回答", str(captured.get("answer")))
     iv.structured_call = orig_sc
 
+    # 定向学习：岗位背景 / 证据 / 缺口进入生成 payload，不夹带画像身份与冗余长文本（mock 避免真实模型调用）
+    import agents.learning_graph as lg
+    orig_lg_sc = lg.structured_call
+
+    def spy_lp(task, system_prompt, instruction, payload, connection=None):
+        captured["lp_task"] = task
+        captured["lp_payload"] = payload
+        captured["lp_prompt_ok"] = ("严禁输出链接" in system_prompt and "岗位样本不足" in system_prompt
+                                    and "并行" in system_prompt)
+        return {"ok": True, "provider": "qwen", "credential_scope": "server", "model": "test",
+                "data": {"role": "数据分析实习生", "note": "岗位样本常提到Python整理与SQL汇总。",
+                         "stacks": [{"name": "Python（基础）", "why": "岗位样本常提到用Python整理数据。", "step": 1},
+                                    {"name": "SQL", "why": "岗位样本常提到按维度汇总数据。", "step": 1}]}}
+
+    lg.structured_call = spy_lp
+    lp = lg.run(gaps=["本周写 3 条 SQL 分组"], role="数据分析实习生", career_context="技能方向：Python",
+                materials=[{"source_id": "job-1", "title": "样本1", "text": "要求SQL汇总"}])
+    ok("学习任务名正确", captured.get("lp_task") == "learning_path", str(captured.get("lp_task")))
+    ok("学习带岗位背景", captured.get("lp_payload", {}).get("career_context") == "技能方向：Python")
+    ok("学习带岗位证据", len(captured.get("lp_payload", {}).get("materials") or []) == 1)
+    ok("学习禁课程与链接", captured.get("lp_prompt_ok") is True)
+    ok("学习缺口归一化为技术栈", captured["lp_payload"]["gaps"] == ["SQL 分组"],
+       str(captured["lp_payload"]["gaps"]))
+    ok("学习不收画像身份与冗余长文本",
+       not {"sub", "pace", "parsed_profile", "calibration"} & set(captured["lp_payload"]),
+       str(list(captured["lp_payload"])))
+
+    # 内容质量：结构、why、链接只来自固定字典
+    ok("学习结果结构完整", lp.get("validated") is True and len(lp["data"]["stacks"]) == 2)
+    stacks = lp["data"]["stacks"]
+    ok("技术栈名归一化后查到链接", stacks[0]["link"] == "https://docs.python.org/zh-cn/3/",
+       str(stacks[0]))
+    ok("固定字典给出 SQL 文档", stacks[1]["link"] == "https://www.postgresql.org/docs/current/",
+       str(stacks[1]))
+    ok("why 有内容且无 URL", all(len(s["why"]) >= 8 and "http" not in s["why"] for s in stacks))
+    ok("同 step 标记为并行分支", [s["step"] for s in stacks] == [1, 1],
+       str([s["step"] for s in stacks]))
+    ok("学习图只有三节点", lg.status()["nodes"] == ["retrieve", "generate", "validate"],
+       str(lg.status()))
+
+    # step 倒退会被修正为不倒退；旧输出（无 step）按一项一步兼容
+    def spy_step(task, system_prompt, instruction, payload, connection=None):
+        return {"ok": True, "provider": "qwen", "credential_scope": "server", "model": "test",
+                "data": {"role": "数据分析实习生", "note": "按岗位方向给通用方向。",
+                         "stacks": [{"name": "Python", "why": "岗位样本常提到用Python整理数据。", "step": 3},
+                                    {"name": "SQL", "why": "岗位样本常提到按维度汇总数据。", "step": 1},
+                                    {"name": "pandas", "why": "岗位样本常提到做数据整理。", "step": 2}]}}
+
+    lg.structured_call = spy_step
+    stepped = lg.run(gaps=["SQL分组"], role="数据分析实习生", materials=[])
+    lg.structured_call = orig_lg_sc
+    ok("step 倒退被修正且并行保留",
+       [s["step"] for s in stepped["data"]["stacks"]] == [3, 3, 3],
+       str([s["step"] for s in stepped["data"]["stacks"]]))
+
     # dispatch 降级：强制 legacy 模式
     from agents import dispatch
     orig_fw = dispatch.framework
@@ -107,6 +167,68 @@ def main():
     r = dispatch.run("insight", {"sample_text": "SQL", "skills": [], "target_role": "x"})
     ok("legacy 模式可运行", r.get("data") is not None and r.get("framework") == "legacy", str(r)[:200])
     dispatch.framework = orig_fw
+
+    # dispatch 把 /api/llm 的 learning_path 映射到新图
+    orig_lg_run = lg.run
+
+    def spy_run(**kwargs):
+        captured["dispatch_lp"] = kwargs
+        return {"ok": True, "data": {"stacks": []}, "framework": "langgraph"}
+
+    lg.run = spy_run
+    dispatch.run("learning_path", {"gaps": ["SQL分组"], "role": "数据分析实习生"}, sub="test-sub")
+    ok("dispatch 学习映射", captured.get("dispatch_lp", {}).get("role") == "数据分析实习生")
+    ok("dispatch 学习不传画像身份", "sub" not in captured.get("dispatch_lp", {}),
+       str(captured.get("dispatch_lp")))
+    lg.run = orig_lg_run
+
+    # 无材料时明确标注推测；岗位编号与模型编造 URL 一律清掉；未命中字典留空链接
+    from agents.learning_graph import _NO_EVIDENCE_NOTE
+
+    def spy_code(task, system_prompt, instruction, payload, connection=None):
+        return {"ok": True, "provider": "qwen", "credential_scope": "server", "model": "test",
+                "data": {"role": "数据分析实习生",
+                         "note": "样本 J10378 与 J98221 都要求SQL汇总。https://bad.example.com/course",
+                         "stacks": [{"name": "SQL", "why": "样本 J10378 要求按维度汇总 https://bad.example.com"},
+                                    {"name": "Python", "why": "岗位样本常提到用Python整理数据"},
+                                    {"name": "看板搭建", "why": "岗位样本常提到做可视化看板"}]}}
+
+    # 固定现场检索为空，避免本地检索库状态影响「无材料」断言
+    orig_rj = atools.retrieve_job
+
+    class EmptyTool:
+        invoke = staticmethod(lambda args: {"materials": []})
+
+    atools.retrieve_job = EmptyTool()
+    lg.structured_call = spy_code
+    coded = lg.run(gaps=["SQL分组"], role="数据分析实习生", materials=[])
+    lg.structured_call = orig_lg_sc
+    atools.retrieve_job = orig_rj
+    cs = coded["data"]["stacks"]
+    ok("无材料时标注按方向推测", _NO_EVIDENCE_NOTE in coded["data"]["note"],
+       coded["data"]["note"][:100])
+    ok("岗位编号已脱敏", "J10378" not in coded["data"]["note"] and "J10378" not in cs[0]["why"],
+       coded["data"]["note"][:80])
+    ok("模型编造 URL 被剔除",
+       "http" not in coded["data"]["note"] and all("http" not in s["why"] for s in cs),
+       coded["data"]["note"][:80])
+    ok("未命中字典留空链接", cs[2]["link"] == "", str(cs[2]))
+    ok("旧输出无 step 时按一项一步", [s["step"] for s in cs] == [1, 2, 3],
+       str([s["step"] for s in cs]))
+
+    # 画像层保留（洞察 / 面试 / 反馈仍回流）；学习链路本身不读写画像
+    import user_profile as up
+    test_sub = "graph-test-sub"
+    up.clear(test_sub)
+    up.update_from_plan(test_sub, {"paths": [{"skill": "SQL分组", "priority": "high",
+                                             "depends_on": 0, "stages": [{"week": 1}]}]}, 6)
+    up.update_from_interview(test_sub, feedback="回答缺少可核对证据", skill="SQL分组")
+    pv = up.public_view(test_sub)["profile"]
+    ok("画像写入计划摘要", len(pv["learning"]["plan"]) == 1)
+    ok("画像写入面试掌握度", pv["mastery"]["SQL分组"]["level"] == "weak",
+       str(pv["mastery"].get("SQL分组")))
+    up.clear(test_sub)
+    ok("画像可清除", up.public_view(test_sub)["profile"]["learning"]["plan"] == [])
 
     print("\n%d PASS / %d FAIL" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

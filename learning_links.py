@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""技术栈 → 官方文档首页的固定查表。模型不得生成 URL，未命中一律留空。"""
+from __future__ import annotations
+
+import re
+
+# 只收官方文档 / 官方开发者中心；一个技术项一个入口，避免模型编造具体课程链接。
+LINKS = {
+    # 语言与基础
+    "python": "https://docs.python.org/zh-cn/3/",
+    "javascript": "https://developer.mozilla.org/zh-CN/docs/Web/JavaScript",
+    "typescript": "https://www.typescriptlang.org/docs/",
+    "java": "https://docs.oracle.com/javase/tutorial/",
+    "go": "https://go.dev/doc/",
+    "rust": "https://doc.rust-lang.org/book/",
+    "c++": "https://en.cppreference.com/w/cpp",
+    "c#": "https://learn.microsoft.com/zh-cn/dotnet/csharp/",
+    ".net": "https://learn.microsoft.com/zh-cn/dotnet/",
+    "php": "https://www.php.net/manual/zh/",
+    "kotlin": "https://kotlinlang.org/docs/",
+    "swift": "https://developer.apple.com/documentation/swift",
+    "r": "https://cran.r-project.org/doc/manuals/r-release/R-intro.html",
+    "sql": "https://www.postgresql.org/docs/current/",
+    "html": "https://developer.mozilla.org/zh-CN/docs/Web/HTML",
+    "css": "https://developer.mozilla.org/zh-CN/docs/Web/CSS",
+    # 前端
+    "react": "https://react.dev/learn",
+    "vue": "https://cn.vuejs.org/guide/introduction.html",
+    "angular": "https://angular.dev/tutorials/learn-angular",
+    "next.js": "https://nextjs.org/docs",
+    "node.js": "https://nodejs.org/zh-cn/docs",
+    "express": "https://expressjs.com/",
+    "vite": "https://vite.dev/guide/",
+    "webpack": "https://webpack.js.org/concepts/",
+    "tailwind css": "https://tailwindcss.com/docs",
+    "jquery": "https://api.jquery.com/",
+    "svelte": "https://svelte.dev/docs/introduction",
+    # 后端与框架
+    "spring boot": "https://spring.io/guides",
+    "django": "https://docs.djangoproject.com/",
+    "flask": "https://flask.palletsprojects.com/",
+    "gin": "https://gin-gonic.com/zh-cn/docs/",
+    "laravel": "https://laravel.com/docs",
+    "graphql": "https://graphql.org/learn/",
+    # 数据库
+    "mysql": "https://dev.mysql.com/doc/",
+    "postgresql": "https://www.postgresql.org/docs/current/",
+    "sqlite": "https://www.sqlite.org/docs.html",
+    "mongodb": "https://www.mongodb.com/docs/manual/",
+    "redis": "https://redis.io/docs/latest/",
+    # 数据处理与分析
+    "excel": "https://support.microsoft.com/zh-cn/excel",
+    "power bi": "https://learn.microsoft.com/zh-cn/power-bi/",
+    "tableau": "https://help.tableau.com/",
+    "matlab": "https://www.mathworks.com/help/matlab/",
+    "pandas": "https://pandas.pydata.org/docs/",
+    "numpy": "https://numpy.org/doc/stable/",
+    "scipy": "https://docs.scipy.org/doc/scipy/",
+    "matplotlib": "https://matplotlib.org/stable/",
+    "scikit-learn": "https://scikit-learn.org/stable/",
+    "pytorch": "https://docs.pytorch.org/docs/stable/",
+    "tensorflow": "https://www.tensorflow.org/api_docs",
+    "keras": "https://keras.io/api/",
+    "spark": "https://spark.apache.org/docs/latest/",
+    "hadoop": "https://hadoop.apache.org/docs/stable/",
+    "airflow": "https://airflow.apache.org/docs/apache-airflow/stable/",
+    # 工具与工程
+    "git": "https://git-scm.com/doc",
+    "github": "https://docs.github.com/zh",
+    "docker": "https://docs.docker.com/",
+    "kubernetes": "https://kubernetes.io/zh-cn/docs/home/",
+    "linux": "https://www.kernel.org/doc/",
+    "bash": "https://www.gnu.org/software/bash/manual/",
+    "nginx": "https://nginx.org/en/docs/",
+    "postman": "https://learning.postman.com/docs/",
+    "jenkins": "https://jenkins.io/doc/",
+    "pytest": "https://docs.pytest.org/",
+    "figma": "https://help.figma.com/hc/en-us",
+    # 云与移动端
+    "aws": "https://docs.aws.amazon.com/zh_cn/",
+    "azure": "https://learn.microsoft.com/zh-cn/azure/",
+    "android": "https://developer.android.com/docs",
+    "flutter": "https://docs.flutter.dev/",
+    "react native": "https://reactnative.dev/docs/getting-started",
+}
+
+ALIASES = {
+    "py": "python", "py3": "python", "python3": "python",
+    "js": "javascript", "ts": "typescript", "nodejs": "node.js",
+    "node": "node.js", "expressjs": "express", "reactjs": "react",
+    "vuejs": "vue", "vue3": "vue", "nextjs": "next.js", "ng": "angular",
+    "sklearn": "scikit-learn", "torch": "pytorch", "tf": "tensorflow",
+    "pg": "postgresql", "postgres": "postgresql", "mssql": "sql",
+    "cshop": "c#", "csharp": "c#", "dotnet": ".net", "golang": "go",
+    "k8s": "kubernetes", "bi": "power bi", "powerbi": "power bi",
+    "html5": "html", "css3": "css", "keras2": "keras",
+    "rn": "react native", "aws s3": "aws", "pyspark": "spark",
+}
+
+_SUFFIXES = ("从入门到精通", "官方文档", "入门教程", "基础教程", "实战教程",
+             "基础", "入门", "教程", "实战", "指南")
+_INDEX = {}
+
+
+def _key(name: str) -> str:
+    s = re.sub(r"[（(][^）)]*[）)]", "", str(name or "")).lower().strip()
+    s = re.sub(r"[\s_\-]+", "", s)
+    for suffix in _SUFFIXES:
+        if s.endswith(suffix) and len(s) > len(suffix):
+            s = s[:-len(suffix)]
+            break
+    s = ALIASES.get(s, s)
+    return s.replace("-", "").replace(" ", "")
+
+
+for _name, _url in LINKS.items():
+    _INDEX[_key(_name)] = _url
+
+
+def link_for(name: str) -> str:
+    """归一化后查表；未命中返回空串，绝不猜 URL。"""
+    return _INDEX.get(_key(name), "")

@@ -165,8 +165,10 @@ def _metrics():
 # ---- 按域路由（从原单文件拆出，行为一致）----
 from routers import auth as _r_auth, jtbd as _r_jtbd, privacy as _r_privacy, resume as _r_resume
 from routers import vector as _r_vector, knowledge as _r_knowledge, expert as _r_expert, ops as _r_ops
+from routers import resume_templates as _r_resume_templates
 
-for _r in (_r_auth, _r_jtbd, _r_privacy, _r_resume, _r_vector, _r_knowledge, _r_expert, _r_ops):
+for _r in (_r_auth, _r_jtbd, _r_privacy, _r_resume, _r_vector, _r_knowledge, _r_expert, _r_ops,
+           _r_resume_templates):
     app.include_router(_r.router)
 
 
@@ -209,6 +211,7 @@ _WRITE_PERSONAL = [
     "/api/hybrid/search", "/api/hybrid/compare",
     "/api/vector/search",
     "/api/resume/parse", "/api/resume/parse-text", "/api/resume/withdraw", "/api/resume/delete",
+    "/api/resume-polish",
     "/api/me/llm/save", "/api/me/llm/delete", "/api/me/llm/test",
     "/api/privacy/store", "/api/privacy/delete",
 ]
@@ -217,6 +220,8 @@ _WRITE_ADMIN = [
     "/api/admin/knowledge/ingest", "/api/admin/knowledge/delete",
     "/api/vector/ingest", "/api/vector/delete", "/api/vector/clear-local",
     "/api/vector/guard/check",
+    "/api/admin/resume-templates", "/api/admin/resume-templates/delete",
+    "/api/admin/resume-templates/toggle",
 ]
 
 _ROLE_FOR_WRITE: dict[tuple[str, str], str | None] = {
@@ -321,6 +326,12 @@ def workbench():
 def login_page():
     return FileResponse(ROOT / "login.html", media_type="text/html; charset=utf-8")
 
+@app.get("/vendor/html-docx.js", include_in_schema=False)
+def docx_vendor_js():
+    """DOCX 导出库（纯静态资源，与用户数据无关）。"""
+    return FileResponse(ROOT / "vendor" / "html-docx.js",
+                        media_type="application/javascript; charset=utf-8")
+
 def main():
     ap = argparse.ArgumentParser(description="职引者 ZHIYIN · FastAPI BFF (Phase 2)")
     ap.add_argument("--port", type=int, default=8848)
@@ -354,6 +365,7 @@ def main():
           rag_store.DEFAULT_RETENTION)
     print("采集状态   : 自动爬取 / 自动截图执行体已移除 · 系统不访问任何第三方页面")
     print("出境防护   : /api/vector/guard · 目标/集合/分级/字段/PII/体积锁定 · 凭据与原文不回显")
+    print("简历模板   : /api/resume-templates · 管理员提供 HTML 模板 · 用户原文与 PII 零落盘")
     # 持久密钥缺失会静默导致「重启后账号不可读 / PII 密文不可解」，启动时明确告警
     if not secure_config.secret("AUTH_SECRET"):
         print("持久密钥警告: 未设置 AUTH_SECRET —— 账号加密密钥为进程内随机，"

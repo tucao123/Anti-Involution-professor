@@ -31,14 +31,15 @@ OUT.mkdir(parents=True, exist_ok=True)
 BASE = os.environ.get("ZHIYIN_BASE_URL", "http://127.0.0.1:8848").rstrip("/")
 
 GROUPS: dict[str, list[tuple[str, str]]] = {
-    "static": [("python", "zy_audit.py")],
+    "static": [("python", "zy_audit.py"), ("python", "check_html_sync.py")],
     "unit": [("python", "zy_verify.py"), ("python", "zy_jd_test.py"),
              ("python", "zy_rag_test.py"), ("python", "zy_phase2_test.py"),
              ("python", "zy_phase3_test.py"), ("python", "zy_approval_test.py"),
              ("python", "zy_outbound_guard_test.py"),
              ("python", "zy_knowledge_test.py"), ("python", "zy_knowledge_v2_test.py"),
              ("python", "zy_jtbd_test.py"), ("python", "zy_auth_test.py"),
-             ("python", "zy_agent_graph_test.py")],
+             ("python", "zy_agent_graph_test.py"), ("python", "learning_links_test.py"),
+             ("python", "resume_polish_test.py")],
     "http": [("python", "zy_http_test.py"), ("python", "zy_cap_http.py"),
              ("python", "zy_rag_http.py"), ("python", "zy_phase2_http.py"),
              ("python", "zy_phase3_http.py"), ("python", "zy_approval_http.py"),

@@ -42,6 +42,20 @@ class CoachState(BaseState, total=False):
     focus: list[str]
 
 
+class LearningState(BaseState, total=False):
+    """定向学习图：岗位证据 → 技术栈方向 → 校验。
+
+    只放缺口短句、岗位背景摘要与检索证据，不存用户原文进 checkpointer。
+    """
+    gaps: list[str]
+    role: str
+    career_context: str
+    parsed_profile: dict[str, Any]
+    skills: list[str]
+    pace: str
+    materials: list[dict[str, Any]]
+
+
 class InterviewState(BaseState, total=False):
     """面试图状态（方案核心）：四阶段 + 缺口联动 + 双索引 + 逐题反馈 + 报告。
 

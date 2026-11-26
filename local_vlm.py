@@ -205,6 +205,44 @@ class ResumeExtract(StrictModel):
         lambda cls, v: _as_list(v, limit=120, count=12))
 
 
+class PolishTexts(StrictModel):
+    summary: Annotated[str, Field(max_length=900)] = Field(default="", description="润色后的个人概述")
+    experiences: list[Annotated[str, Field(max_length=500)]] = Field(
+        default_factory=list, max_length=12, description="逐条润色后的经历，条数与原样一致")
+    skills: Annotated[str, Field(max_length=600)] = Field(default="", description="润色后的技能表述")
+
+
+class PolishDiagnostic(StrictModel):
+    type: Annotated[str, Field(pattern=r"^(no_evidence|no_quant|unclear|capability_gap)$")] = Field(
+        description="问题类型：缺证据 / 缺量化 / 表述乱 / 能力缺口")
+    field: Annotated[str, Field(min_length=1, max_length=60)] = Field(description="出问题的字段名")
+    quote: Annotated[str, Field(max_length=160)] = Field(default="", description="触发问题的原文片段")
+    suggestion: Annotated[str, Field(min_length=4, max_length=200)] = Field(description="怎么改的建议")
+    actionable: bool = Field(description="true 可勾选改写；false 仅作能力缺口接力给洞察对齐")
+
+
+class PolishOutput(StrictModel):
+    polished: PolishTexts = Field(description="只改表达后的三个字段")
+    diagnostics: list[PolishDiagnostic] = Field(default_factory=list, max_length=8,
+                                                description="表达问题与能力缺口清单")
+    note: Annotated[str, Field(max_length=200)] = Field(
+        default="未改动你的事实与时间；只调整表达。", description="改写边界说明")
+
+
+POLISH_SYSTEM = """简历表达润色器。只输出一个JSON对象，字段名用英文，不要思考过程、不要markdown、不要解释。
+硬规则：不编造任何事实、数字、学校、公司、时间、证书；不把没做过的事写成做过；只调整表达顺序与措辞。
+输出字段：polished（summary / experiences / skills）、diagnostics、note。
+polished.experiences 必须与输入 experiences 条数一致、顺序一致，每条只做表达润色。
+diagnostics 每项含 type / field / quote / suggestion / actionable：
+- no_evidence（说了能力但没有具体动作或结果）、no_quant（缺可核对的量化，但不能替用户编数字）、unclear（逻辑或表述乱）三项 actionable=true；
+- capability_gap（岗位要求但简历里没有的能力）actionable=false，只在诊断里列出，绝不写进 polished。
+quote 用输入原文片段，不引用姓名、电话、邮箱或具体公司学校名。diagnostics 最多 8 项。
+只要输入出现「一些 / 一些练习 / 做了一些 / 整理了一下 / 比较感兴趣 / 参与过 / 负责过」等模糊措辞，
+或只列技能名却没有具体动作与结果，diagnostics 就必须至少给 1 项 no_evidence / no_quant / unclear；
+不要因为润色完成就把 diagnostics 置空。只有每条经历都有明确动作和可核对结果时才允许空数组。
+note 固定写「未改动你的事实与时间；只调整表达。」"""
+
+
 RESUME_EXTRACT_SYSTEM = """简历岗位字段抽取器。只输出一个JSON对象，字段名用英文，不要思考过程、不要markdown、不要解释。
 禁止输出：姓名、手机号、邮箱、证件号、住址、性别、具体学校名、具体公司名；学校写「某学校」、公司写「某单位」。
 禁止输出评分/画像词。skills 只写技能关键词。没有的字段留空字符串或空数组。
@@ -240,6 +278,25 @@ def _build_messages(task: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
         {"role": "system", "content": RESUME_EXTRACT_SYSTEM},
         {"role": "user", "content": content if len(content) > 1 else text},
     ]
+
+
+def _build_polish_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """润色输入必须已在浏览器脱敏；这里只做长度收敛，不接触真实 PII。"""
+    selected = list(payload.get("selected") or [])[:8]
+    text = (
+        "按系统规则润色下面这份已脱敏的简历字段。只输出 JSON 对象："
+        '{"polished":{"summary":"...","experiences":["..."],"skills":"..."},'
+        '"diagnostics":[{"type":"no_evidence","field":"...","quote":"...","suggestion":"...","actionable":true}],'
+        '"note":"未改动你的事实与时间；只调整表达。"}\n'
+        "目标岗位：" + str(payload.get("target_role") or "")[:80] + "\n"
+        "概述：" + str(payload.get("summary") or "")[:900] + "\n"
+        "经历：" + json.dumps(list(payload.get("experiences") or [])[:12], ensure_ascii=False)[:2400] + "\n"
+        "技能：" + str(payload.get("skills") or "")[:600] + "\n"
+        "上面若有模糊措辞或只有技能名没有动作与结果，diagnostics 必须至少列一项，不能返回空数组。\n"
+        "本次只改这些诊断项（空表示全量润色）：" + json.dumps(selected, ensure_ascii=False)[:600]
+    )
+    return [{"role": "system", "content": POLISH_SYSTEM},
+            {"role": "user", "content": text}]
 
 
 # 视觉模型常照着简历输出中文字段名 / 嵌套对象；统一归一到英文契约键。
@@ -464,20 +521,11 @@ def _content_candidates(style: str, result: dict[str, Any]) -> list[str]:
         raise LocalVLMUnavailable("BAD_RESPONSE") from None
 
 
-def extract(task: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """调用本机 VLM 抽取岗位字段；返回已过 Schema 校验的 dict。失败抛 LocalVLMUnavailable。"""
-    if task not in ("resume_extract_image", "resume_extract_text"):
-        raise LocalVLMUnavailable("UNKNOWN_TASK")
+def _invoke_model(messages: list[dict[str, Any]], schema: type[StrictModel]) -> dict[str, Any]:
+    """本机模型统一调用：端点锁回环 + schema fail-closed + 错误码归类。"""
     base = base_url()
     if not _host_ok(base):
         raise LocalVLMUnavailable("ENDPOINT_NOT_LOOPBACK")
-    # 外发前置检查不适用（数据不出机）；但仍拒绝明显不可序列化的对象
-    try:
-        json.dumps(payload, ensure_ascii=False)
-    except (TypeError, ValueError):
-        raise LocalVLMUnavailable("PAYLOAD_NOT_SERIALIZABLE") from None
-
-    messages = _build_messages(task, payload)
     style = api_style()
     url = base + "/api/chat" if style == "ollama" else base + "/v1/chat/completions"
     body = _build_request(style, messages)
@@ -494,7 +542,7 @@ def extract(task: str, payload: dict[str, Any]) -> dict[str, Any]:
         parsed = _parse_json_candidates(style, result)
         if parsed is None:
             raise LocalVLMUnavailable("NOT_JSON")
-        data = ResumeExtract.model_validate(_normalize_keys(parsed)).model_dump()
+        data = schema.model_validate(_normalize_keys(parsed)).model_dump()
         note_qwen_call(True)
         return data
     except ValidationError:
@@ -528,6 +576,28 @@ def extract(task: str, payload: dict[str, Any]) -> dict[str, Any]:
         print("[local_vlm] LOCAL_VLM_ERROR %s: %s" %
               (type(exc).__name__, str(exc)[:200]), file=sys.stderr, flush=True)
         raise LocalVLMUnavailable("LOCAL_VLM_ERROR") from None
+
+
+def extract(task: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """调用本机 VLM 抽取岗位字段；返回已过 Schema 校验的 dict。失败抛 LocalVLMUnavailable。"""
+    if task not in ("resume_extract_image", "resume_extract_text"):
+        raise LocalVLMUnavailable("UNKNOWN_TASK")
+    try:
+        json.dumps(payload, ensure_ascii=False)
+    except (TypeError, ValueError):
+        raise LocalVLMUnavailable("PAYLOAD_NOT_SERIALIZABLE") from None
+    return _invoke_model(_build_messages(task, payload), ResumeExtract)
+
+
+def polish(payload: dict[str, Any]) -> dict[str, Any]:
+    """本地润色：输入是浏览器已脱敏的结构化字段，只在本机模型里改表达。"""
+    if not isinstance(payload, dict):
+        raise LocalVLMUnavailable("PAYLOAD_NOT_SERIALIZABLE")
+    try:
+        json.dumps(payload, ensure_ascii=False)
+    except (TypeError, ValueError):
+        raise LocalVLMUnavailable("PAYLOAD_NOT_SERIALIZABLE") from None
+    return _invoke_model(_build_polish_messages(payload), PolishOutput)
 
 
 def coerce_profile(data: dict[str, Any]) -> dict[str, Any]:

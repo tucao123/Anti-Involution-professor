@@ -1,16 +1,32 @@
 # 职引者 ZHIYIN
 
 给「急着面试却不知道投哪儿」的应届生，一份**能照着做决定的证据清单**。
-主入口是 **决策工作台**（`http://127.0.0.1:8848/workbench.html`），左侧 3 步主流程（洞察对齐 → 定向学习 → 模拟面试），
+主入口是 **决策工作台**（`http://127.0.0.1:8848/workbench.html`），左侧 4 步主流程（简历润色 → 洞察对齐 → 定向学习 → 模拟面试），
 AI 辅导改为右下角常驻按钮召唤的功能侧栏、任何视图都能随时对话；隐私合规并入个人中心的「用户须知」。
 输入解析已并入「洞察对齐」，解析结果自动带入洞察与面试字段；视觉沿用 HOMETRY 极简等距风不变。
 前端洞察统一以**国内样本**口径呈现，已移除原「样本口径」字段与冗长免责文字，只保留必要讲解。
 
-> **前端模块归属（最新）**：左侧主步骤为 ①洞察对齐（含输入解析）②定向学习 ③模拟面试；
+> **前端模块归属（最新）**：左侧主步骤为 ①简历润色 ②洞察对齐（含输入解析）③定向学习 ④模拟面试；
 > AI 辅导是常驻侧栏（右下按钮召唤，不占主视图）；隐私合规并入个人中心「用户须知」；
 > 投递看板 / 说明 / 个人中心 / 管理后台为辅助入口。
+> **简历润色是独立视图**：手写或导入旧简历 → 选管理员模板 → 本地模型产出润色文本与诊断清单 →
+> 勾选表达层问题只改这几条 → 逐版快照可回退 → 浏览器本地导出 PDF / DOCX。
+> 姓名 / 电话 / 邮箱先在浏览器替换成占位符才提交，`/api/resume-polish` 只调本机 Ollama（127.0.0.1），
+> 请求与输出双向过 `privacy.scan_pii`；服务端不接收、不保存简历原文与生成文件。
+> 诊断里的 `capability_gap`（能力缺口，不可勾选改写）一键接力到洞察对齐；表达层问题留在润色视图内。
+> 模板由管理员在管理后台新增 / 编辑 / 启停 / 删除，存 `.templates/resume/`（gitignore），只收 HTML + CSS 片段与固定占位符，
+> 服务端校验禁脚本 / 事件属性 / 外链资源 / 未知占位符；用户侧 `/api/resume-templates` 只返回启用模板。
 > **定向学习不靠用户自己猜**：要补的技能由「洞察对齐」结果自动带入——优先取 JD 与经历对比得出的
-> `to_add` 缺口，无个人 JD 时用国内样本「低自动化可行性 × 高需求」技能作方向性参考；手改字段不被覆盖。
+> `to_add` 缺口，无个人 JD 时用国内样本「低自动化可行性 × 高需求」技能作方向性参考；技术栈方向可手动补充。
+> 定向学习只输出一张**岗位学习路径图**：按岗位匹配给出 2–8 个技术栈的学习顺序（先基础、后应用），
+> 每项一句为什么学和 `step` 步号；前端从上到下逐步推进，同一步的并行分支共行，勾选有动效并变暗表示已学完。
+> 官方文档链接由固定字典 `learning_links.py` 查表给出（覆盖语言 / 前后端 / 数据库 / 数据分析 / AI / 工程工具 / 云与移动端），
+> 查不到就不显示，模型不生成 URL。
+> 只给方向与顺序，不排周次 / 课时 / 里程碑 / 验收产出，不点名课程、书籍、机构、价格、证书；
+> 岗位样本不足时明确标注「本次岗位样本不足，按岗位方向给通用方向」，不虚构岗位要求。
+> **跨会话画像**：登录用户的目标岗位、技能基线、面试掌握度写入本机服务端文件（`.profiles/`，
+> 按身份 hash 隔离、只存摘要、无简历/JD/回答原文、可清除）；洞察 / 答题反馈 / 面试报告仍回流画像，
+> 但学习路径不再读写画像。学习方向勾选只存本机 localStorage（技术文档 5.2）。
 > **输入自动流转**：在洞察页粘贴文本，或把简历 图片 / PDF / DOCX 拖到「解析」按钮上（也可点击选文件），
 > 由**本机 Qwen3-VL 视觉模型**抽取求职意向、薪资意向、专业、学历、证书、荣誉、技能方向（含具体技术栈）与项目/实习经历；
 > 解析字段作为方向约束进入 RAG 检索与专家解读。用户手工改过的字段不会被覆盖；姓名、手机、邮箱、证件、
@@ -18,7 +34,9 @@ AI 辅导改为右下角常驻按钮召唤的功能侧栏、任何视图都能�
 > **材料检索 / 入库只给管理员**：从右上角个人菜单进入「管理后台」，在该页完成向量库检索、知识入库与按 id 删除；用户侧不暴露该入口。
 > 全部功能复用既有 BFF 端点：洞察走 `/api/market` + `/api/jtbd/*` + `/api/llm`（行业专家 agent 解读），
 > 输入解析走 `/api/local-vlm/extract`（本机视觉模型，图片不出机），专家上下文走 `/api/insight/context` 与
-> `/api/expert/context`（岗位材料 + 面试话术双索引），学习路径可勾选（仅本机）。
+> `/api/expert/context`（岗位材料 + 面试话术双索引），学习方向可勾选（仅本机）。
+> 简历润色走 `/api/resume-polish`（本机模型）、`/api/resume-templates`（只读模板）与管理端
+> `/api/admin/resume-templates{,/delete,/toggle}`（管理员写）。
 > **模拟面试深化接入向量库**：开局走 `/api/hybrid/search`（稠密路 Qdrant、本地降级）取脱敏岗位片段，
 > 素材参与三环节——`interview_question` 动态出题、`answer_feedback` 逐题反馈、`report` 最终报告；
 > LLM 不可用时回退固定四阶段题，仍展示素材。只传向量库 D 级脱敏片段 + 岗位/阶段元数据，
@@ -74,7 +92,7 @@ python server.py
 
 | 配置 | 用途 | 默认值 / 说明 |
 |---|---|---|
-| **本地视觉模型（解析必需）** | 简历截图 / PDF / DOCX 在本机识别岗位字段；图片与原文不出本机 | 需本机安装 Ollama 并执行 `ollama pull qwen3-vl:4b-instruct`；`LOCAL_VLM_*` 见 `.env.example`。服务未启动时解析会报错，可直接手写下方字段 |
+| **本地视觉模型（解析必需）** | 简历截图 / PDF / DOCX 在本机识别岗位字段；图片与原文不出本机 | Windows 用 `start.bat` 会自动拉起项目内置 Ollama（模型目录 `.ollama-models`）；手动启动需在 11434 端口运行 Ollama 并备好 `qwen3-vl:4b-instruct`。`LOCAL_VLM_*` 见 `.env.example`；服务未启动时解析会报错，可直接手写下方字段 |
 | **用户自带 LLM（专家 agent）** | 洞察 / 辅导 / 面试的云端解读，按登录身份隔离 | 个人中心选厂商、端点、模型、API key；key 经 AES-256-GCM 加密写入 `.privacy/user_llm.json`（gitignored），页面看不到完整密钥 |
 | 服务端兜底 LLM | 未自带 key 时的可选后端 | 复制 `.env.example` → `.env`，填 `QWEN_API_KEY` 并设 `LLM_ENABLED=true`（默认 false）；也可 `--env-file` 指定 |
 | 向量库 Qdrant Cloud | 只放 D 级公开岗位样本 / 脱敏技能标签 | `QDRANT_*`；云端写入需 `QDRANT_ALLOW_WRITE=true` **且** `.privacy/approvals/Q18.json` 回执双闸门；只读探测始终允许 |
@@ -134,17 +152,19 @@ python server.py
 
 ## 专家 Agent 架构（LangGraph 1.x，2026-11-23）
 
-5 个专家任务（洞察 / 辅导 / 面试出题 / 答题反馈 / 报告）由固定链路升级为 **LangGraph 状态图编排 + LangChain 工具/模型抽象**，前端与所有业务/合规约束不变。
+6 个专家任务（洞察 / 辅导 / 定向学习路径 / 面试出题 / 答题反馈 / 报告）由固定链路升级为 **LangGraph 状态图编排 + LangChain 工具/模型抽象**，前端与所有业务/合规约束不变。
 
-- **三张图**（`agents/`）：
+- **四张图**（`agents/`）：
   - `insight_graph`：字段提取 → 检索 → 解读 → 补学动作 → 校验；
   - `coach_graph`：意图 → 检索 → **证据判断（可补检索一轮）** → 回答 → 校验；
-  - `interview_graph`：缺口入状态 → 双索引检索 → 出题/反馈/报告 → 校验，`InMemorySaver` 断点续跑。
+  - `learning_graph`：岗位证据检索 → 技术栈方向生成（含 step 并行分组）→ Pydantic 校验 + 固定字典链接查表（**仅 3 节点**，不排周、不读写画像）；
+  - `interview_graph`：缺口入状态 → 双索引检索 → 出题/反馈/报告 → 校验，`InMemorySaver` 断点续跑；反馈/报告经 dispatch 回流画像掌握度。
 - **工具层**（`agents/tools.py`）：`@tool` 封装 `hybrid` 双索引检索、`llm.assert_outbound_safe` 外发闸门、`validate_output` 结构化校验、`privacy.audit` 审计。
+- **画像层**（`user_profile.py`）：登录用户的画像摘要（技能基线 / 历史差距 / 面试掌握度 / 计划与阶段进度）本机服务端文件持久化，按身份 hash 隔离、原文零落盘、可清除；`dispatch` 在洞察 / 答题反馈 / 面试报告节点增量更新，**学习路径不读写画像**。
 - **结构化输出**：统一用 LangChain `with_structured_output(schema, method="json_schema")`，由服务端按 Pydantic schema 强制约束；已实测 qwen-plus dashscope compatible-mode 支持 strict JSON Schema（多字段不丢失、不臆造），不再手写 `response_format` 或自己兜底解析字段。
 - **降级红线**：缺 `langchain/langgraph`、端点不支持 structured output、网络失败或解析异常 → 自动回落 `llm.generate` 固定链路。**任何降级都不放宽 PII / C 级原文 / 审计 / Pydantic 校验**。
 - **开关**：`.env` 的 `AGENT_FRAMEWORK=langgraph`（默认）或 `legacy`；运行态查 `/api/agents/status`。
-- **验收**：`python tests/zy_agent_graph_test.py`（26 项图单测）、`python tests/zy_agent_http.py`（27 项 HTTP 端到端）；已加入 `tests/run_all.py`。
+- **验收**：`python tests/zy_agent_graph_test.py`（57 项图单测，含技术栈顺序 / step 并行分组 / 固定链接 / 文本脱敏 / 无材料标注的质量断言）、`python tests/learning_links_test.py`（9 项字典单测）、`python tests/zy_agent_http.py`（32 项 HTTP 端到端）、`python tests/resume_polish_test.py`（31 项：模板白名单 / 管理员鉴权 / PII 双向闸门 / 本地链路 / 诊断结构）、`python tests/check_html_sync.py`（两份 HTML 一致性）；已加入 `tests/run_all.py`。
 
 ## Phase 2 组件
 
@@ -217,7 +237,8 @@ SLO 目标、错误预算、告警规则与降级策略见 [`SLO.md`](SLO.md)。
 - **个人 · 账号密码**（`local_accounts.py`）：用户名（3-32 位字母数字下划线）或邮箱 + 密码（8-128 位）注册 / 登录 / 改密。
   密码用标准库 `pbkdf2_hmac`（18 万次、逐账号随机盐）哈希；标识与昵称 AES-GCM 加密落 `.privacy/accounts.json`（gitignored），
   磁盘上只有不可逆查找索引，无明文账号 / 密码。连续失败 5 次锁定 60 秒。**注册恒为 personal，无任何自我提权到 admin 的路径。**
-  账号只用于鉴权，不产出用户画像、不入向量库 / RAG、不外发，符合「不提取隐私 / 不做用户画像」的边界。
+  账号本身只用于鉴权，不把身份标识产出画像、不入向量库 / RAG、不外发；用户**主动使用**定向学习 / 模拟面试
+  才产生学习画像摘要（见上，本机服务端文件、可清除），符合「不提取隐私 / 用户可控」的边界。
 - **个人 · 微信扫码快捷登录**：`auth.py` 按开放平台标准 OAuth2（`qrconnect` → `code` → `access_token` → `userinfo`）。
   配齐 `WECHAT_APPID` / `WECHAT_APPSECRET` / `WECHAT_REDIRECT_URI`（https 公网回调）走真实扫码；
   **未配置时降级为本地演示扫码**，页面与登录态都标注「演示 / 非真实微信」。openid 只留截断哈希。
