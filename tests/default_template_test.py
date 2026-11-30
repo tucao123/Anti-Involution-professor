@@ -104,9 +104,12 @@ def main():
     empty_index = out_texts.index("荣誉奖项")
     ok("空章节标题与占位符隐藏", hidden(empty_index) and hidden(empty_index + 1),
        str(out_texts[:8]))
-    ok("2 条项目为 2 个独立段落",
-       out_texts.count("项目一：做了A") == 1 and out_texts.count("项目二：做了B") == 1 and
-       abs(out_texts.index("项目一：做了A") - out_texts.index("项目二：做了B")) == 1,
+    # 项目按当前排版各占「标题段 + 正文段」两段（时间可挂标题行右上），不是一条一段。
+    ok("2 条项目各占标题段与正文段",
+       out_texts.count("项目一") == 1 and out_texts.count("做了A") == 1 and
+       out_texts.count("项目二") == 1 and out_texts.count("做了B") == 1 and
+       out_texts.index("做了A") == out_texts.index("项目一") + 1 and
+       out_texts.index("做了B") == out_texts.index("项目二") + 1,
        str(out_texts))
     ok("3 条工作经历各占一段",
        all(out_texts.count("工作" + n) == 1 for n in ("一", "二", "三")), str(out_texts))
@@ -137,9 +140,18 @@ def main():
         ok("残留样例事实模板被拒", "残留" in str(exc), str(exc))
 
     # 话术提取：只抽象句式，过同一套事实闸门。
-    source = Path(r"C:/Users/tucado/WorkBuddy/2026-11-27-10-05-49/output/resume_convert/stage3/张xxx简历.docx")
+    # 与提取接口同源：优先 default_source.txt，没有则回退到默认模板 DOCX 文本，
+    # 不依赖某台机器上的临时文件路径。
+    source = phrase_cards.ROOT / "sources" / "default_source.txt"
+    template_raw = store.read_docx("default")
     if source.is_file():
-        text = "\n".join(p.text for p in Document(str(source)).paragraphs if p.text.strip())
+        text = source.read_text(encoding="utf-8")[:12000]
+    elif template_raw:
+        text = "\n".join(p.text for p in Document(io.BytesIO(template_raw)).paragraphs
+                         if p.text.strip())[:12000]
+    else:
+        text = ""
+    if text:
         cards = phrase_cards.extract_from_text(text)
         ok("话术提取产出候选", bool(cards), str(len(cards)))
         clean = all(not re.search(r"\d|[A-Za-z]{2,}|张xxx|字节|阿里", c["pattern"]) for c in cards)
@@ -263,14 +275,14 @@ def main():
     ok("管理端上传固定 default", "fd.append('id','default')" in HTML)
     ok("管理端提供话术提取入口", 'id="phExtract"' in HTML and
        "/api/admin/phrase-cards/extract" in HTML)
-    ok("事实串味拦截中文提示", "已拦截：润色结果含原文没有的事实" in HTML)
+    ok("事实串味拦截中文提示", "已拦截：润色含原文没有的事实" in HTML)
 
-    # 9.3 结构化子字段：教育四行分明 / 技能荣誉逐条 / 简介逐句，复用列表展开。
+    # 9.3 结构化子字段：教育按原版排版三行（时间/学校/专业同段制表位分列）/ 技能荣誉逐条 / 简介逐句。
     from routers.resume_templates import _split_education, _split_lines
     edu = _split_education("2023.09-2027.06洛阳理工学院物联网工程综测排名：5/121主修课程：计算机网络、操作系统")
-    ok("教育拆成时间/学校专业/排名/课程四段",
-       len(edu) == 4 and edu[0] == "2023.09-2027.06" and
-       "洛阳理工学院" in edu[1] and "排名" in edu[2] and edu[3].startswith("主修课程"), str(edu))
+    ok("教育时间/学校专业/排名/课程三行分明",
+       len(edu) == 3 and edu[0] == "2023.09-2027.06\t洛阳理工学院\t物联网工程" and
+       edu[1] == "综测排名：5/121" and edu[2].startswith("主修课程"), str(edu))
     ok("教育缺项时整段保留不丢字",
        _split_education("本科 计算机科学与技术") == ["本科 计算机科学与技术"])
     ok("技能荣誉按分隔符逐条拆",
