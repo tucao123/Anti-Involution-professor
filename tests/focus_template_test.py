@@ -71,8 +71,10 @@ def main():
        and aligned["polished"]["skills"] == "Python、SQL", str(aligned))
     ok("短指令要求保留事实与结果",
        "保留原文的事实、数字、专有名词和动作结果" in local_vlm.POLISH_LINE_INSTRUCTION)
-    ok("解析上下文上限放宽到 600 字", "max_length=600" in str(
-        local_vlm.ResumeExtract.model_fields["experience_context"].annotation))
+    field = local_vlm.ResumeExtract.model_fields["experience_context"]
+    ok("解析上下文上限放宽到 1200 字 / 20 条",
+       "max_length=1200" in str(field.annotation) and
+       any(getattr(m, "max_length", None) == 20 for m in field.metadata))
 
     print("\n%d PASS / %d FAIL" % (PASS, FAIL))
     return 1 if FAIL else 0

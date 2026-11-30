@@ -45,6 +45,28 @@ TALK_RERANK_WEIGHTS = {"cover": 0.45, "dual": 0.0, "rrf": 0.15, "rank": 0.40}
 JOB_RERANK_NOTE = "词项覆盖率 60% + 双通道一致 25% + RRF 15%（确定性，可复现）"
 TALK_RERANK_NOTE = "词项覆盖率 45% + 召回名次 40% + RRF 15%（话术子索引，确定性可复现）"
 
+# 知识库可能暂时没有 interview_talk 切片（本地库重启即清空 / 云端不可达）。
+# 话术路用内置通用方法兜底，保证「岗位信息 + 面试话术」双路始终成立；
+# 只写公开的应答结构，不含企业名、数字或对用户经历的事实断言。
+_BUILTIN_TALK = (
+    ("常见问法：请讲一件你做过的事",
+     "按背景与目标 → 你采取的动作与判断依据 → 可核对的结果组织回答；没有量化结果就描述可验证的产出，不要虚构数字。"),
+    ("项目追问：目标、约束与取舍",
+     "先问清项目要解决的问题与限制条件，再追问为什么选择当前方案、放弃了什么，最后问结果如何验证；只围绕用户已写出的项目发问。"),
+    ("压力面：边界条件与反例",
+     "先复述用户的结论，再要求补充适用边界、失败情形与改进办法；不预设用户没做过的事，不把追问当成事实指控。"),
+)
+
+
+def _builtin_talk_materials() -> list[dict[str, Any]]:
+    return [{
+        "title": title, "text": body, "source": "builtin",
+        "attribution": "内置通用面试方法（非企业样本）", "grade": "D",
+        "kind": TALK_KIND, "score": 0.0, "coverage": 0.0,
+        "matched_intents": 0, "rank": 0, "channels": [],
+        "forbidden_claims": [],
+    } for title, body in _BUILTIN_TALK]
+
 
 class InvalidQuery(RuntimeError):
     """查询过短或为空。"""
@@ -415,19 +437,24 @@ def for_interview(payload: dict[str, Any], top_k: int = 6, focus: str = "",
                          TALK_RERANK_WEIGHTS, TALK_RERANK_NOTE,
                          focus=focus, stage=stage,
                          hint="面试 常见问法 应答结构 追问 压力面")
-    materials = job_ctx["materials"] + talk_ctx["materials"]
+    talk_materials = talk_ctx["materials"]
+    talk_fallback = not talk_materials
+    if talk_fallback:
+        talk_materials = _builtin_talk_materials()
+    materials = job_ctx["materials"] + talk_materials
     queries = job_ctx["trace"].get("queries", []) + talk_ctx["trace"].get("queries", [])
     return {
         "ok": True,
         "agent": "interview_expert",
         "materials": materials,
         "job_materials": job_ctx["materials"],
-        "talk_materials": talk_ctx["materials"],
+        "talk_materials": talk_materials,
         "count": len(materials),
         "gaps": gap_list,
         "trace": {
             "scene": "interview",
             "gaps_in_job_query": bool(gap_list),
+            "talk_source": "builtin_generic" if talk_fallback else "index",
             "queries": queries,
             "rerank": "岗位信息：" + JOB_RERANK_NOTE + "；面试话术：" + TALK_RERANK_NOTE,
             "retrieval": "岗位信息索引 + 面试话术索引，双路检索重排后合并给面试专家",

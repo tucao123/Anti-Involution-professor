@@ -939,6 +939,25 @@ async function api(path,body){
   const d=await r.json(); if(!r.ok||d.ok===false){const e=new Error(d.message||d.error||('HTTP '+r.status));e.code=d.error||'';e.data=d;throw e}return d;
 }
 async function getJson(path){try{const r=await fetch(path);return await r.json()}catch(e){return{error:String(e)}}}
+// 本机模型冷启动可达 60s、面试一轮有 9 次调用：长耗时请求必须给出可见阶段，
+// 后端不返回阶段时按固定间隔轮播文案；调用结束由 stop() 清理，不残留定时器。
+function stageProgress(btn,steps){
+  if(!btn||!steps||!steps.length)return()=>{};
+  let i=0;btn.textContent=steps[0];
+  const id=setInterval(()=>{i=Math.min(i+1,steps.length-1);btn.textContent=steps[i]},4000);
+  return()=>{clearInterval(id)};
+}
+function ivStage(text){
+  const old=$('#ivStage');if(old)old.remove();
+  if(text)$('#ivResult').insertAdjacentHTML('beforeend','<div class="card dim" id="ivStage">'+esc(text)+'</div>');
+}
+// 检索降级必须让用户知道少了什么：未登录是「功能未启用」，其它才是「本次失败」。
+function ragNotice(e,scope){
+  const code=(e&&e.code)||'';
+  return (code==='LOGIN_REQUIRED'||code==='AUTH_REQUIRED')
+    ? scope+'：未登录，岗位素材检索未启用；登录后可启用'
+    : scope+'：素材检索失败，本次按无素材继续';
+}
 function go(id){
   if(animating||!(ORDER.includes(id)||EXTRA.includes(id))||id===view)return;
   const apply=()=>{$('#view-'+view).classList.remove('on');$('#view-'+id).classList.add('on');
@@ -1079,10 +1098,13 @@ function rpPolishFailure(e){const code=(e&&e.code)||'',msg=esc((e&&e.message)||'
 }
 $('#rpRun').onclick=async()=>{const f=rpFields();
   if(!f.role&&!f.summary&&!f.experiences.length&&!f.skills){toast('请先填写目标岗位 / 概述 / 经历 / 技能任意一项');return}
-  const btn=$('#rpRun');btn.disabled=true;btn.textContent='处理中…';
+  const btn=$('#rpRun');btn.disabled=true;
+  const stop=stageProgress(btn,rpMode()==='api'
+    ?['① 正在提交线上润色…','② 正在核对事实与排版…']
+    :['① 正在启动本机模型…（首次加载约 1 分钟）','② 正在逐条改写…','③ 正在核对事实与排版…']);
   try{rpRender(await rpCall([]));toast('已生成润色版')}
   catch(e){rpPolishFailure(e)}
-  finally{btn.disabled=false;btn.textContent=rpRunLabel()}};
+  finally{stop();btn.disabled=false;btn.textContent=rpRunLabel()}};
 async function rpExport(kind){const t=rpTemplate();if(!t){toast('暂无可用模板');return}
   const f=rpFields(), pv=(RP.versions[RP.version]||{}).polished||{};
   // 导出优先用当前版本的润色结果；没有润色结果时回退到用户填写的原文。
@@ -1128,6 +1150,7 @@ $('#insRun').onclick=async()=>{
   if(!$('#insAck').checked){toast('请先勾选用途确认');return}
   if(!hasRealInsightInput()){toast('请先填写岗位信息或点「解析」带入字段');return}
   const btn=$('#insRun');btn.disabled=true;
+  const stop=stageProgress(btn,['① 正在读取岗位样本…','② 正在检索素材…','③ 正在生成补学清单…']);
   try{
     const major=$('#insMajor').value.trim()||'计算机科学与技术';
     const resume=$('#insResume').value.trim();
@@ -1152,7 +1175,7 @@ $('#insRun').onclick=async()=>{
         jds:jds.map(x=>x.text),
         top_k:6
       });
-    }catch(e){rag=null}
+    }catch(e){rag=null;toast(ragNotice(e,'洞察'))}
     const materials=(rag&&rag.materials||[]).map(m=>({
       title:m.title, text:String(m.text||'').slice(0,220), score:m.score, kind:m.kind,
       source_id:m.source||m.source_id||'', coverage:m.coverage, matched_intents:m.matched_intents
@@ -1240,7 +1263,7 @@ $('#insRun').onclick=async()=>{
         '<p style="font-size:12px;line-height:1.8">'+esc(meta.source.name||'')+'</p></div>':'');
     toast('洞察完成 · <b>'+(((p.metrics||[])[0]||[])[0]||'0')+'</b> 条样本');
   }catch(e){toast('洞察失败：'+esc(e.message))}
-  finally{btn.disabled=false}
+  finally{stop();btn.disabled=false;btn.textContent='生成洞察与缺口清单 ↗'}
 };
 
 /* ---- 01 内嵌解析（本机视觉模型）→ 填充洞察 / 面试 ---- */
@@ -1519,7 +1542,8 @@ $('#lrGen').onclick=async()=>{
       '<div class="dim">请先填写岗位信息或生成洞察缺口。</div></div>';
     toast('请先填写岗位信息，或在「洞察对齐」生成缺口');return;
   }
-  btn.disabled=true;btn.textContent='① 正在匹配岗位方向…';
+  btn.disabled=true;
+  const stop=stageProgress(btn,['① 正在匹配岗位方向…','② 正在检索技术栈素材…','③ 正在生成学习路径…']);
   const goal=$('#lrGoal').value.trim()||(INSIGHT&&INSIGHT.role)||$('#insTargetRole').value.trim()||'目标岗位';
   let lrErr='';
   try{
@@ -1532,9 +1556,8 @@ $('#lrGen').onclick=async()=>{
           skills:((INSIGHT&&INSIGHT.skills)||parsedSkillNames()).join(','),
           experience:$('#insResume').value.trim(), focus:gaps.slice(0,3).join('、'), top_k:4});
         mats=(ctx.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-      }catch(e){mats=[]}
+      }catch(e){mats=[];toast(ragNotice(e,'学习'))}
     }
-    btn.textContent='② 正在整理技术栈顺序…';
     let data=null;
     try{
       const r=await api('/api/llm',{task:'learning_path',payload:{
@@ -1580,7 +1603,7 @@ $('#lrGen').onclick=async()=>{
       '<div class="dim">请确认服务在线后重试。</div></div>';
     toast('生成失败：'+esc(e&&e.message||'未知错误'))
   }
-  finally{btn.disabled=false;btn.textContent='生成技术栈学习方向 ↗'}
+  finally{stop();btn.disabled=false;btn.textContent='生成技术栈学习方向 ↗'}
 };
 
 /* ---- 03 模拟面试（四阶段 · 面试专家 agent：岗位索引 + 话术索引双路重排） ---- */
@@ -1609,17 +1632,21 @@ $('#ivStart').onclick=async()=>{
   try{
     // 面试专家 RAG：岗位信息索引 + 面试话术索引，各自召回重排后合并给面试 agent
     // gaps 只参与岗位信息路检索（围绕待补能力找证据），不进话术路
-    const ctx=await api('/api/expert/context',{
-      agent:'interview', target_role:role,
-      major:$('#insMajor').value.trim(),
-      skills:parsedSkillNames(),
-      experience:(proj||expertContextFromInputs()).slice(0,600),
-      focus:proj||role, stage:IV.stages[0], gaps:IV.gaps, top_k:4});
+    let ctx=null;
+    try{
+      ctx=await api('/api/expert/context',{
+        agent:'interview', target_role:role,
+        major:$('#insMajor').value.trim(),
+        skills:parsedSkillNames(),
+        experience:(proj||expertContextFromInputs()).slice(0,600),
+        focus:proj||role, stage:IV.stages[0], gaps:IV.gaps, top_k:4});
+    }catch(e){toast(ragNotice(e,'面试'))}
+    // 检索不可用不阻断出题：fallback 题目仍在，但必须明确告诉用户少了哪路素材。
     IV.ivCtx=ctx;
-    IV.jobMats=(ctx.job_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-    IV.talkMats=(ctx.talk_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-    IV.materials=(ctx.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-    $('#ivResult').insertAdjacentHTML('afterbegin','<div class="card" style="font-size:11px;color:var(--gray)">检索：岗位 '+IV.jobMats.length+' 条 / 话术 '+IV.talkMats.length+' 条'+(IV.gaps.length?' · 缺口 '+IV.gaps.length+' 条':'')+'</div>');
+    IV.jobMats=(ctx&&ctx.job_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
+    IV.talkMats=(ctx&&ctx.talk_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
+    IV.materials=(ctx&&ctx.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
+    $('#ivResult').insertAdjacentHTML('afterbegin','<div class="card" style="font-size:11px;color:var(--gray)">检索：岗位 '+IV.jobMats.length+' 条 / 话术 '+IV.talkMats.length+' 条'+(IV.gaps.length?' · 缺口 '+IV.gaps.length+' 条':'')+(ctx?'':' · 未启用素材检索')+'</div>');
     // 首题与 RAG 同在锁内生成，期间按钮保持禁用，连点不会起多轮面试
     btn.textContent='② 正在生成首题…';
     await drawIvQuestion(role,proj);
@@ -1629,6 +1656,7 @@ $('#ivStart').onclick=async()=>{
 };
 async function drawIvQuestion(role,proj){
   const stageName=IV.stages[IV.stage];
+  ivStage('正在生成第 '+(IV.stage+1)+' / 4 题 · '+stageName+'…');
   const fallback=STAGE_Q[IV.mode][IV.stage]||stageName;
   let q=fallback;
   if(IV.stage===0)q=fallback+'（'+role+'）';
@@ -1640,6 +1668,7 @@ async function drawIvQuestion(role,proj){
       gaps:IV.gaps, materials:IV.materials}});
     if(d&&d.data&&d.data.question)q=d.data.question;
   }catch(e){}
+  ivStage('');
   // 用 beforeend 追加而非 innerHTML+=：后者会重建整段 DOM，把上一题绑定的事件处理器全部丢掉。
   // 每题改用 class 而不是重复 id：重复 id 会让 querySelector 永远命中第一题的按钮/输入框。
   const host=$('#ivResult');
@@ -1663,7 +1692,7 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
   ans=chk.val;
   IV.submitting=true;                            // 立刻上锁，整段流程只跑一次
   const btn=sBtn||(lastQ()&&lastQ().querySelector('.iv-submit'));
-  if(btn){btn.disabled=true;btn.textContent='提交中…'}   // 即时反馈：一次点击机会 + 加载态
+  if(btn){btn.disabled=true;btn.textContent='正在生成逐题反馈…'}   // 即时反馈：一次点击机会 + 分阶段加载态
   let fb=null;
   try{
     try{
@@ -1691,8 +1720,10 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
   }
 }
 async function finishIv(){
+  ivStage('正在生成面试报告（4 题已答完）…');
   let report=null;
   try{report=await api('/api/llm',{task:'report',payload:{role:($('#ivRole').value.trim()||'目标岗位').slice(0,80),project:String($('#ivProj').value||'').trim().slice(0,600),turns:IV.qa.length,mode:IV.mode,gaps:IV.gaps,materials:IV.materials}})}catch(e){report=null}
+  ivStage('');
   const advice=report&&report.data?report.data.advice:['结构：每题按背景→动作→结果三段讲。','证据：给一个可核对的产出或指标。','复盘：准备一条你主动收敛范围的判断。'];
   const anchors=report&&report.data?report.data.anchors:['把「负责数据分析」改成「用 SQL 汇总三个月订单，输出区域看板」。'];
   const bars=IV.qa.map((x,i)=>'<div class="dim"><b>第 '+(i+1)+' 题</b>结构 '+Math.min(5,3+(x.a.length>60?1:0))+'/5 · 证据 '+Math.min(5,2+(/\d|%|结果|提升|完成/.test(x.a)?2:0))+'/5</div>').join('');
@@ -1816,7 +1847,7 @@ $('#coachSend').onclick=async()=>{
         major:$('#insMajor').value.trim(), focus:msg.slice(0,120),
         skills:parsedSkillNames(),
         experience:expertContextFromInputs(), jds:[], top_k:4});
-    }catch(e){rag=null}
+    }catch(e){rag=null;toast(ragNotice(e,'辅导'))}
     coachMats=(rag&&rag.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score}));
     const ctx=expertContextFromInputs();
     let replied=false;

@@ -38,7 +38,9 @@ e = jtbd.evidence(JD, "计算机本科，做过 Python 数据分析项目，用 
 check(e["ok"] and e["total"] > 0, "evidence 有结果")
 check(all(r["state"] in jtbd.STATES for r in e["requirements"]), "所有行落在四态内")
 check(all("evidence_ref" in r and r["editable"] for r in e["requirements"]), "每行可反驳有依据")
-check(e["hard_blocking"] is True, "学历未核实 → 硬条件阻断")
+check(e["hard_blocking"] is False, "简历已写本科 → 学历硬条件不误判为阻断")
+e_no_edu = jtbd.evidence(JD, "做过 Python 数据分析项目，用 SQL 取数，做过小组汇报。")
+check(e_no_edu["hard_blocking"] is True, "未提供学历 → 硬条件仍阻断")
 check(e["no_score"] is True, "无总分字段")
 check("不代表任何市场行情" in e["disclaimer"], "口径免责声明")
 

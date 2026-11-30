@@ -202,7 +202,7 @@ def resume_export(request: Request, req: ResumeExportRequest):
                 [req.experiences, req.projects, req.summary]))
         # 只要重点：剔除泛化大类（如「SQL 与数据库」），只留具体技术名词并限量。
         # 技能在小节里占一行（顿号连接），不再逐条拆成多段。
-        skills = skill_text.focus_skills(skills)
+        skills = skill_text.focus_skills(skills, limit=12)
         fields["skills"] = skills
         missing = skill_text.missing_fields(fields, template_slots)
         if missing:

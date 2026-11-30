@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -104,6 +105,37 @@ def main():
     iv.run_feedback("问题", "我的真实回答", gaps=["SQL"])
     ok("answer 正确进状态", captured.get("answer") == "我的真实回答", str(captured.get("answer")))
     iv.structured_call = orig_sc
+
+    # 报告红线（P0-1）：原文零数字，模型编的指标 / 参数 / 专名一律剥掉。
+    hallucinated = {
+        "advice": ["设计支持500+班级并发签到的RESTful接口，MySQL查询平均耗时<180ms（JMeter 300并发压测）"],
+        "anchors": ["chunk_size=256, overlap=64，P95延迟<320ms，89.7%的top-3相关片段召回率"],
+    }
+    orig_iv_sc = iv.structured_call
+    iv.structured_call = lambda task, system_prompt, instruction, payload, connection=None: {
+        "ok": True, "data": dict(hallucinated), "model": "test", "provider": "server"}
+    guarded = iv.run_report("后端开发",
+                            project="课程签到系统：使用Express和MySQL开发后端接口，负责数据表设计")
+    report = guarded.get("data") or {}
+    blob = " ".join(report.get("anchors") or []) + " " + " ".join(report.get("advice") or [])
+    ok("零数字简历报告不编造数字", not re.search(r"\d+", blob), blob[:200])
+    check = report.get("fact_check") or {}
+    ok("报告附 fact_check 拦截记录",
+       check.get("mode") == "guarded" and len(check.get("blocked") or []) >= 2, str(check)[:200])
+
+    # 原文真有的数字照常保留，不误伤。
+    real = {"advice": ["把500个班级并发签到的耗时优化到180ms以内"],
+            "anchors": ["保持查询平均耗时180ms的稳定表现"]}
+    iv.structured_call = lambda task, system_prompt, instruction, payload, connection=None: {
+        "ok": True, "data": dict(real), "model": "test", "provider": "server"}
+    kept = iv.run_report("后端开发",
+                         project="设计支持500个班级并发签到，查询平均耗时180ms")
+    report2 = kept.get("data") or {}
+    blob2 = " ".join(report2.get("anchors") or []) + " " + " ".join(report2.get("advice") or [])
+    ok("原文真实数字保留",
+       "500" in blob2 and "180" in blob2 and
+       (report2.get("fact_check") or {}).get("mode") == "inferred", blob2[:200])
+    iv.structured_call = orig_iv_sc
 
     # 定向学习：岗位背景 / 证据 / 缺口进入生成 payload，不夹带画像身份与冗余长文本（mock 避免真实模型调用）
     import agents.learning_graph as lg

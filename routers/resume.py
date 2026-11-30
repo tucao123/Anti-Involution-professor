@@ -442,17 +442,26 @@ async def resume_parse_endpoint(file: UploadFile = File(...), cloud_enrich: bool
         del data
 
 @router.post("/api/resume/parse-text")
-def resume_parse_text(req: ResumeTextRequest):
-    """OCR / 粘贴文本的岗位字段抽取：返回结构化摘要，不接收文件、不写原文与向量库。"""
-    try:
-        return resume_parse.parse_text(req.text, req.purpose)
-    except resume_parse.ResumeRejected as exc:
-        code = str(exc)
-        if code == "NO_TEXT_EXTRACTED":
-            return fail(400, code, "未提取到可解析文本")
-        if code == "OUTPUT_CONTAINS_PERSONAL_OR_PROFILING_DATA":
-            return fail(400, code, "输出中检出个人信息或画像语义，整批拒绝")
-        return fail(400, code, "文本解析失败")
+def resume_parse_text(req: ResumeTextRequest, request: Request):
+    """历史入口：简历文本薄封装到统一解析入口，不再返回残缺的半套 schema。
+
+    以前这里只回 job_profile，前端按 resume_identity 回填时姓名字段全空，
+    且自我评价会被塞进 experience_context。purpose='jd' 不是简历，保留旧的
+    确定性岗位抽取（JD 不该回填身份字段）。
+    """
+    if req.purpose == "jd":
+        try:
+            return resume_parse.parse_text(req.text, req.purpose)
+        except resume_parse.ResumeRejected as exc:
+            code = str(exc)
+            if code == "NO_TEXT_EXTRACTED":
+                return fail(400, code, "未提取到可解析文本")
+            if code == "OUTPUT_CONTAINS_PERSONAL_OR_PROFILING_DATA":
+                return fail(400, code, "输出中检出个人信息或画像语义，整批拒绝")
+            return fail(400, code, "文本解析失败")
+    return local_vlm_extract(
+        LocalVLMExtractRequest(mode="text", text=req.text[:12000], model_mode="local"),
+        request)
 
 @router.get("/api/resume/status")
 def resume_status():

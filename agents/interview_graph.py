@@ -27,6 +27,55 @@ STAGES = ("自我介绍", "项目追问", "压力面", "反问")
 _LOCK = threading.Lock()
 _CHECKPOINTER = None
 
+# 报告红线：模型常把「补充指标」写成带具体数值的指令，用户会直接抄进简历。
+# 与简历润色链路共用事实指纹：原文 / 素材 / 缺口 / 用户回答里没出现过的令牌一律不留。
+_SAFE_REPORT_LINE = "补充一项可核对的量化结果（数量 / 耗时 / 占比均以原文数据为准）"
+
+
+def validate_report_facts(data: dict[str, Any], *, project: str = "",
+                          materials: list | None = None, gaps: list | None = None,
+                          answers: list | None = None) -> dict[str, Any]:
+    """报告出口事实闸门：剥掉未经验证的数字 / 参数 / 专名，只保留句式与安全表达。
+
+    返回新 dict 并附 fact_check.blocked / mode，原 data 不被就地修改。
+    """
+    from local_vlm import FACT_COMMON, _fact_fingerprint
+
+    facts = _fact_fingerprint(project)
+    for item in [*(materials or []), *(gaps or []), *(answers or [])]:
+        if isinstance(item, dict):
+            item = " ".join(str(v) for v in item.values())
+        facts |= _fact_fingerprint(str(item))
+
+    blocked: list[dict[str, Any]] = []
+    out = dict(data or {})
+    for field in ("anchors", "advice"):
+        items = out.get(field)
+        if not isinstance(items, list):
+            continue
+        kept = []
+        for item in items:
+            text = str(item).strip()
+            bad = sorted({t for t in _fact_fingerprint(text) if t not in FACT_COMMON} - facts)
+            if bad:
+                blocked.append({"field": field, "text": text[:160], "tokens": bad[:8]})
+                kept.append(_SAFE_REPORT_LINE)
+            else:
+                kept.append(text)
+        out[field] = kept
+    out["fact_check"] = {"blocked": blocked, "mode": "guarded" if blocked else "inferred"}
+    return out
+
+
+def _guard_report(data: dict[str, Any], state: InterviewState, project: str) -> dict[str, Any]:
+    """把 state 里的事实源汇总进报告闸门；qa 只取用户回答 a，模型问题 q 不作事实源。"""
+    return validate_report_facts(
+        data, project=project,
+        materials=list(state.get("materials") or []),
+        gaps=list(state.get("gaps") or []),
+        answers=[str(x.get("a") or "")[:200] for x in (state.get("qa") or [])
+                 if isinstance(x, dict)])
+
 
 def _checkpointer():
     global _CHECKPOINTER
@@ -137,7 +186,7 @@ def _call(task: str, payload: dict, connection, state: InterviewState, key: str)
         return {"data": None, "error": str(exc), "trace": trace}
 
 
-def _validate(state: InterviewState) -> dict[str, Any]:
+def _validate(state: InterviewState, project: str = "") -> dict[str, Any]:
     data = state.get("data")
     trace = list(state.get("trace") or [])
     if not data:
@@ -146,17 +195,24 @@ def _validate(state: InterviewState) -> dict[str, Any]:
     # 这里用 Pydantic Schema 直接 model_validate 整个 data，不再对单个字符串 validate_output。
     task_by_key = (("interview_question", "question"), ("answer_feedback", "feedback"),
                    ("report", "report"))
-    for task, key in task_by_key:
-        if key in data:
-            try:
-                clean = llm.SCHEMAS[task].model_validate(dict(data)).model_dump()
-                trace.append("validate %s: ok" % key)
-                return {"data": clean, "validated": True, "trace": trace}
-            except Exception as exc:
-                trace.append("validate %s: fail (%s)" % (key, type(exc).__name__))
-                # 数据已由 legacy/structured 校验过，schema 二次校验失败不阻断，
-                # 保留原数据并如实标注（避免坏数据渲染由更上游保证）。
-                return {"data": data, "validated": True, "trace": trace}
+    # 报告 data 是平铺的 {advice, anchors}，没有 "report" 外层键；按 state.task 选 schema。
+    task_name = str(state.get("task") or "")
+    schema_task = next((t for t, k in task_by_key if t == task_name or k in data), None)
+    if schema_task:
+        try:
+            clean = llm.SCHEMAS[schema_task].model_validate(dict(data)).model_dump()
+            if schema_task == "report":
+                clean = _guard_report(clean, state, project)
+                blocked = len((clean.get("fact_check") or {}).get("blocked") or [])
+                trace.append("report fact gate: blocked=%d" % blocked)
+            trace.append("validate %s: ok" % schema_task)
+            return {"data": clean, "validated": True, "trace": trace}
+        except Exception as exc:
+            trace.append("validate %s: fail (%s)" % (schema_task, type(exc).__name__))
+            # schema 二次校验失败不阻断；但报告仍必须过事实闸门，不能放行编造数字。
+            if schema_task == "report":
+                data = _guard_report(data, state, project)
+            return {"data": data, "validated": True, "trace": trace}
     return {"data": data, "validated": bool(data), "trace": trace}
 
 
@@ -168,7 +224,7 @@ def build_graph(connection=None, mode: str = "question", project: str = ""):
     gen = {"question": _gen_question, "feedback": _gen_feedback, "report": _gen_report}[mode]
     # project 只作为闭包参数进生成节点，不写进 state / checkpointer（原文不落盘红线）
     g.add_node("generate", lambda s: gen(s, connection, project))
-    g.add_node("validate", _validate)
+    g.add_node("validate", lambda s: _validate(s, project))
     g.add_edge(START, "load_gaps")
     g.add_edge("load_gaps", "retrieve_dual")
     g.add_edge("retrieve_dual", "generate")

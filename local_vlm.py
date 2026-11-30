@@ -177,7 +177,7 @@ ShortField = Annotated[str, Field(max_length=80)]
 CertList = Annotated[list[Annotated[str, Field(max_length=60)]], Field(max_length=20)]
 # 项目/实习经历要能支撑逐条润色与导出：保留原文完整的技术栈、动作与结果，
 # 只留 120 字会把真实项目压成一句空话，导致「润色后反而比原文少」。
-ExpList = Annotated[list[Annotated[str, Field(max_length=600)]], Field(max_length=16)]
+ExpList = Annotated[list[Annotated[str, Field(max_length=1200)]], Field(max_length=20)]
 
 
 def _as_list(v: Any, *, limit: int = 60, count: int = 20) -> list[str]:
@@ -221,7 +221,7 @@ class ResumeExtract(StrictModel):
     _norm = field_validator("certificates", "honors", "skills", mode="before")(
         lambda cls, v: _as_list(v))
     _norm_exp = field_validator("experience_context", "project_context", mode="before")(
-        lambda cls, v: _as_list(v, limit=600, count=16))
+        lambda cls, v: _as_list(v, limit=1200, count=20))
 
 
 class PolishLine(StrictModel):
@@ -246,7 +246,7 @@ salary_expectation 填简历里的期望薪资原文（如「7000-9000元/月」
 education 只填学历层次（本科/硕士/博士/大专），若写成「计算机科学与技术（本科）」要拆出「本科」；不要把学校名当学历。
 experience_context 只写工作 / 实习 / 校园职务：真实单位名 + 岗位或职务 + 做了什么 + 结果（如「某某学院：学习委员，搭建师生沟通渠道，组织班级学风建设」）；没有任职经历就空数组。不要把项目写进来。
 project_context 只写具体项目：项目名 + 技术栈 + 做了什么 + 结果（如「RAG答疑机器人：Python+LlamaIndex+重排，做文档入库与引用问答，支持多轮追问」）；没有项目就空数组。
-两个字段互不重复：同一段内容只能出现在其中一个字段。每项最多600字，各最多16项。逐项照原文完整保留技术名词、动作与结果，不要合并、不要概括成极短短句、不要删掉结果描述。
+两个字段互不重复：同一段内容只能出现在其中一个字段。每项最多1200字，各最多20项。逐项照原文完整保留技术名词、动作与结果，不要合并、不要概括成极短短句、不要删掉结果描述。
 level_hint 只能填 junior / senior / unspecified 三者之一（初级/应届填 junior，资深/高级填 senior，其余或不确定填 unspecified），不要填中文或其他值。"""
 
 
@@ -262,13 +262,13 @@ def _build_messages(task: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
         # 图片视觉识别时模型容易把多个项目合并成一条；明确逐条列出，向文本路径看齐。
         text = ("从这张简历图片逐字识别并抽取岗位字段。只输出JSON对象，字段名用英文：" + fields +
                 split_hint +
-                "\n逐条阅读图片里的每段任职和每个项目，一项一条、不要合并，各最多16项；"
-                "每项最多600字，必须照图片原文保留技术名词、动作与结果，不要缩成短句；"
+                "\n逐条阅读图片里的每段任职和每个项目，一项一条、不要合并，各最多20项；"
+                "每项最多1200字，必须照图片原文保留技术名词、动作与结果，不要缩成短句；"
                 "education/薪资/技能/证书都要按图片原文抽，图片里没有的才留空。")
     else:
         text = ("从这段简历文字抽取岗位字段。只输出JSON对象，字段名用英文：" + fields +
                 split_hint +
-                "\n每项经历照原文完整保留技术名词、动作与结果，最多16项、每项最多600字，不要合并或概括。" +
+                "\n每项经历照原文完整保留技术名词、动作与结果，最多20项、每项最多1200字，不要合并或概括。" +
                 "\n\n简历文字：\n" + str(payload.get("resume_text") or "")[:12000])
     content: list[dict[str, Any]] = [{"type": "text", "text": text}]
 
@@ -656,10 +656,39 @@ FACT_COMMON = frozenset({
 })
 _FACT_RE = re.compile(r"\d+(?:\.\d+)?|[A-Za-z][A-Za-z0-9+#.]*|[“「『《][^”」』》]{1,40}[”」』》]")
 
+# 纯中文经历（行政 / 文科）几乎没有数字或英文令牌，动作与结果被删掉时旧闸门
+# 会误判为「事实齐全」。这里把中文动作 / 结果词按同义组归一化成令牌：
+# 同义改写（负责→主导）不算丢事实，整类动作被删掉才算。
+_CN_FACT_GROUPS = (
+    ("act:own", "负责|主导|承担|参与|协助|主办"),
+    ("act:build", "开发|搭建|构建|设计|编写|实现|制作"),
+    ("act:opt", "优化|重构|改进|升级|迁移|精简"),
+    ("act:test", "测试|联调|调试|验证|回归|排查"),
+    ("act:deploy", "部署|上线|发布|交付|验收|落地"),
+    ("act:analyze", "分析|梳理|调研|评估|统计|汇总|复盘"),
+    ("act:ops", "维护|监控|解决|处理|保障|支撑|运营"),
+    ("act:coord", "协调|推动|组织|管理|沟通|配合|培训"),
+    ("res:change", "提升|提高|增加|增长|降低|减少|节约|缩短"),
+    ("res:guard", "防止|避免|防范|杜绝|确保"),
+)
+_CN_FACT_RE = re.compile(
+    "|".join("(?P<g%d>%s)" % (i, pattern)
+             for i, (_label, pattern) in enumerate(_CN_FACT_GROUPS)))
+_CN_FACT_LABELS = [label for label, _ in _CN_FACT_GROUPS]
 
-def _fact_fingerprint(text: str) -> set[str]:
-    """事实令牌：数字 / 技术名词 / 引号专名；全部算事实，改写时必须保留。"""
-    return {match.group(0).lower() for match in _FACT_RE.finditer(str(text or ""))}
+
+def _fact_fingerprint(text: str, *, soft: bool = False) -> set[str]:
+    """事实令牌：数字 / 技术名词 / 引号专名。
+
+    soft=True 时额外纳入中文动作 / 结果同义组，仅用于润色对齐；
+    面试报告等硬事实闸门保持默认，不把普通动词当成「编造数字」误伤。
+    """
+    value = str(text or "")
+    facts = {match.group(0).lower() for match in _FACT_RE.finditer(value)}
+    if soft:
+        for match in _CN_FACT_RE.finditer(value):
+            facts.add(_CN_FACT_LABELS[int(match.lastgroup[1:])])
+    return facts
 
 
 def _align_polish(data: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
@@ -679,20 +708,28 @@ def _align_polish(data: dict[str, Any], payload: dict[str, Any]) -> dict[str, An
     sources = [text(item, 800) for item in list(payload.get("experiences") or [])[:16]]
     outputs = [text(item, 800) for item in list(polished.get("experiences") or [])]
 
-    def keep(source: str, output: str) -> str:
-        # 只查事实是否齐全，不查长度：改写变短是正常的，抹掉事实才回退。
+    compressed: list[str] = []
+
+    def keep(source: str, output: str, field: str) -> str:
+        # 事实齐全也可能被静默缩短：纯中文经历没有英文 / 数字令牌，
+        # 短于原文 70% 时按「压缩」回退并留下告警，不假装改写成功。
+        too_short = len(source) >= 20 and len(output) < len(source) * 0.7
         if (not output or (output in source and output != source) or
-                _fact_fingerprint(source) - _fact_fingerprint(output)):
+                _fact_fingerprint(source, soft=True) - _fact_fingerprint(output, soft=True)):
+            return source
+        if too_short:
+            compressed.append(field)
             return source
         return output
 
     polished["experiences"] = [
-        keep(sources[index], outputs[index] if index < len(outputs) else "")
+        keep(sources[index], outputs[index] if index < len(outputs) else "",
+             "experiences[%d]" % index)
         for index in range(len(sources))
     ]
     for key, limit in (("summary", 1200), ("skills", 1200)):
         source = text(payload.get(key), limit)
-        polished[key] = keep(source, text(polished.get(key), limit))
+        polished[key] = keep(source, text(polished.get(key), limit), key)
     # 模型把技能写成 ... / 无 / 纯标点时直接清空，导出端据此隐藏整个章节。
     polished["skills"] = skill_text.normalize_skills(polished.get("skills", ""))
 
@@ -708,6 +745,15 @@ def _align_polish(data: dict[str, Any], payload: dict[str, Any]) -> dict[str, An
                 "suggestion": "补充具体动作、方法与可核对结果，不要只写模糊描述（不能替你编数字）",
                 "actionable": True,
             }]
+    if compressed:
+        diagnostics = data.get("diagnostics")
+        diagnostics = list(diagnostics) if isinstance(diagnostics, list) else []
+        diagnostics.append({
+            "type": "compressed", "field": "、".join(compressed[:6]), "quote": "",
+            "suggestion": "改写短于原文 30%，已保留原文；如需精简请手工删改，不要由模型替你删掉动作与结果",
+            "actionable": True,
+        })
+        data["diagnostics"] = diagnostics
     data["polished"] = polished
     return data
 
@@ -776,12 +822,14 @@ def coerce_profile(data: dict[str, Any]) -> dict[str, Any]:
     honors = [str(x)[:40] for x in (data.get("honors") or []) if isinstance(x, str)][:20]
     # 占位符（... / 无 / 暂无 / 未填写 / 纯标点）不算技能，解析阶段就清掉。
     skills_raw = skill_text.normalize_skills(
-        [str(x)[:30] for x in (data.get("skills") or []) if isinstance(x, str)],
-        as_list=True)[:20]
+        [str(x)[:60] for x in (data.get("skills") or []) if isinstance(x, str)],
+        as_list=True)[:24]
     # 工作经历 / 项目经历分开存，导出时各填各的章节，不再把同一段塞两遍。
     # experience_context 仍保留两者合集，供面试 / 洞察等旧链路使用。
-    work_raw = [str(x)[:600] for x in (data.get("experience_context") or []) if isinstance(x, str)][:16]
-    proj_raw = [str(x)[:600] for x in (data.get("project_context") or []) if isinstance(x, str)][:16]
+    # 解析阶段放宽到 1200 字 / 20 条，避免长项目在入库前就被截断；
+    # 导出请求仍由前端限到 16 条（历史 BAD_REQUEST 修复），两处上限互不冲突。
+    work_raw = [str(x)[:1200] for x in (data.get("experience_context") or []) if isinstance(x, str)][:20]
+    proj_raw = [str(x)[:1200] for x in (data.get("project_context") or []) if isinstance(x, str)][:20]
     # 单位名保留原文真名：一条链路直通，画像 / 润色 / 导出三处一致，不存在「还原漏掉」。
     # 隐私边界靠「不落盘 / 不外发 / no-store」保证，不做链路内脱敏-还原。
     # 兜底：本机小模型偶尔把项目全写进 experience_context，project_context 留空。
@@ -790,9 +838,9 @@ def coerce_profile(data: dict[str, Any]) -> dict[str, Any]:
         project_hint = re.compile(r"(项目|系统|平台|小程序|机器人|网站|APP|基于.{0,24}(实现|开发|搭建)|服务\s*\d+)", re.I)
         moved = [x for x in work_raw if project_hint.search(x)]
         if moved:
-            proj_raw = moved[:16]
+            proj_raw = moved[:20]
             work_raw = [x for x in work_raw if x not in set(moved)]
-    exp_raw = (work_raw + proj_raw)[:16]
+    exp_raw = (work_raw + proj_raw)[:20]
     level = str(data.get("level_hint") or "unspecified")
     if level not in ("junior", "senior", "unspecified"):
         level = "unspecified"
@@ -828,7 +876,7 @@ def coerce_profile(data: dict[str, Any]) -> dict[str, Any]:
         stacks.append({"name": w, "category": "stack", "level": "mentioned"})
         seen_stack.add(key)
     skill_areas = known + stacks
-    names = [s["name"] for s in skill_areas[:12]] or skills_raw[:8]
+    names = [s["name"] for s in skill_areas[:16]] or skills_raw[:12]
     summary = ("该简历大致涉及 %s 等技能方向（本地模型抽取的粗粒度岗位信息，"
                "不含个人信息与能力评估）。" % ("、".join(names) if names else "通用方向"))
 

@@ -211,8 +211,31 @@ def main():
     ok("事实丢失才回退（概述 / 技能）",
        shrunk["polished"]["summary"] == "熟悉 Python 与 SQL，做过用户行为分析与报表。" and
        shrunk["polished"]["skills"] == "Python、SQL、Excel", str(shrunk))
-    ok("事实齐全时允许表达变短，不再整条回退",
-       shrunk["polished"]["experiences"][0] == "用 SQL 分组统计", str(shrunk))
+    ok("压缩超过 30% 即使英文令牌齐全也回退原文",
+       shrunk["polished"]["experiences"][0] ==
+       "用 SQL 完成用户分组统计并输出多张周报，支撑运营决策", str(shrunk))
+    # 纯中文经历：同义改写保留动作类别可以过闸，删掉整类动作 / 结果必须回退。
+    cn = local_vlm._align_polish(
+        {"polished": {"experiences": ["负责后端接口开发"]}},
+        {"experiences": ["负责后端接口开发，通过参数化查询防止注入，完成联调上线并交付验收"]})
+    ok("中文动作与结果被删掉时回退原文",
+       cn["polished"]["experiences"][0] ==
+       "负责后端接口开发，通过参数化查询防止注入，完成联调上线并交付验收", str(cn))
+    cn_same = local_vlm._align_polish(
+        {"polished": {"experiences": ["主导后端接口开发，通过参数化查询防止注入，完成联调并交付验收"]}},
+        {"experiences": ["负责后端接口开发，通过参数化查询防止注入，完成联调上线并交付验收"]})
+    ok("中文同义改写不误伤",
+       cn_same["polished"]["experiences"][0] !=
+       "负责后端接口开发，通过参数化查询防止注入，完成联调上线并交付验收", str(cn_same))
+    cn_short = local_vlm._align_polish(
+        {"polished": {"experiences": ["负责接口开发，与测试同事沟通，完成迭代"]}},
+        {"experiences": ["负责后端接口开发，与产品、测试同事保持日常沟通，按时完成每周迭代"]})
+    ok("纯中文经历压缩超 30% 时回退原文",
+       cn_short["polished"]["experiences"][0] ==
+       "负责后端接口开发，与产品、测试同事保持日常沟通，按时完成每周迭代", str(cn_short))
+    ok("压缩回退留下 compressed 告警",
+       any(d.get("type") == "compressed" for d in cn_short.get("diagnostics") or []),
+       str(cn_short.get("diagnostics")))
     lost_fact = local_vlm._align_polish(
         {"polished": {"experiences": ["完成分组统计"]}},
         {"experiences": ["使用 Python 完成用户分组统计"]})

@@ -154,6 +154,10 @@ civ = HB.for_interview(_empty)
 check(civ.get("ok") and civ.get("agent") == "interview_expert" and
       "job_materials" in civ and "talk_materials" in civ,
       "面试专家入口返回岗位 + 话术双路结构")
+_talk = civ.get("talk_materials") or []
+check(len(_talk) > 0 and all(m.get("kind") == "interview_talk" for m in _talk) and
+      civ.get("trace", {}).get("talk_source") in ("builtin_generic", "index"),
+      "话术路始终非空（索引命中或内置兜底）且标明来源")
 # 服务端与前端接线标记（架构拆分后路由在 routers/，LLMRequest 在 routers/common.py）
 routers_src = "\n".join(
     p.read_text(encoding="utf-8", errors="ignore")

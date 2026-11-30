@@ -51,7 +51,7 @@ def main():
     ok("重点技能剔除泛化大类名",
        all(x not in focused for x in ("SQL 与数据库", "JavaScript / 前端工程", "工程规范与测试")),
        focused)
-    ok("重点技能限量且保序", focused == "Python、Express、MySQL、HTML、JS、Linux、Git、前后端分离", focused)
+    ok("重点技能限量且保序", focused == "Python、Express、MySQL、HTML、JS、Linux、Git、前后端分离、回归测试", focused)
     ok("重点技能全是大类时返回空", skill_text.focus_skills("SQL 与数据库、机器学习 / 深度学习") == "")
 
     visible = skill_text.resume_visible_skills(

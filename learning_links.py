@@ -43,6 +43,7 @@ LINKS = {
     "gin": "https://gin-gonic.com/zh-cn/docs/",
     "laravel": "https://laravel.com/docs",
     "graphql": "https://graphql.org/learn/",
+    "fastapi": "https://fastapi.tiangolo.com/zh/",
     # 数据库
     "mysql": "https://dev.mysql.com/doc/",
     "postgresql": "https://www.postgresql.org/docs/current/",
@@ -77,6 +78,10 @@ LINKS = {
     "jenkins": "https://jenkins.io/doc/",
     "pytest": "https://docs.pytest.org/",
     "figma": "https://help.figma.com/hc/en-us",
+    # 可观测性：组合写法由 ALIASES 归一到 Prometheus，不猜具体教程页
+    "prometheus": "https://prometheus.io/docs/introduction/overview/",
+    "grafana": "https://grafana.com/docs/",
+    "opentelemetry": "https://opentelemetry.io/docs/",
     # 云与移动端
     "aws": "https://docs.aws.amazon.com/zh_cn/",
     "azure": "https://learn.microsoft.com/zh-cn/azure/",
@@ -96,6 +101,7 @@ ALIASES = {
     "k8s": "kubernetes", "bi": "power bi", "powerbi": "power bi",
     "html5": "html", "css3": "css", "keras2": "keras",
     "rn": "react native", "aws s3": "aws", "pyspark": "spark",
+    "prometheus+grafana": "prometheus", "otel": "opentelemetry",
 }
 
 _SUFFIXES = ("从入门到精通", "官方文档", "入门教程", "基础教程", "实战教程",

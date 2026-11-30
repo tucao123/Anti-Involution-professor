@@ -40,6 +40,13 @@ def main():
        ll.link_for("postgres") == ll.LINKS["postgresql"], "k8s / postgres")
     ok("Gin 链接不用已失效的旧地址",
        ll.link_for("Gin") == "https://gin-gonic.com/zh-cn/docs/", ll.link_for("Gin"))
+    ok("本次五个技术栈都有官方文档",
+       all(ll.link_for(n) for n in
+           ["Python", "SQL", "FastAPI", "Prometheus+Grafana", "OpenTelemetry"]),
+       "FastAPI / Prometheus+Grafana / OpenTelemetry")
+    ok("组合写法与别名都命中固定字典",
+       ll.link_for("Prometheus+Grafana") == ll.LINKS["prometheus"] and
+       ll.link_for("OTel") == ll.LINKS["opentelemetry"])
     ok("字典只指向官方文档根域", all(u.startswith("https://") for u in ll.LINKS.values()))
     ok("查表结果必来自字典", all(ll.link_for(n) in ll.LINKS.values() for n in ll.LINKS))
     print("\n%d PASS / %d FAIL" % (PASS, FAIL))

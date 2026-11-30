@@ -174,7 +174,7 @@ def _is_category_name(name: str) -> bool:
     }
 
 
-def focus_skills(value: Any, *, limit: int = 8, as_list: bool = False):
+def focus_skills(value: Any, *, limit: int = 16, as_list: bool = False):
     """收窄为重点技术名词：去掉泛化大类、去重保序、限量。
 
     只做筛选与限量，不改词、不推断、不按岗位补技能；大类被剔除后若全空，
@@ -185,7 +185,7 @@ def focus_skills(value: Any, *, limit: int = 8, as_list: bool = False):
     return kept if as_list else "、".join(kept)
 
 
-def resume_visible_skills(parsed: Any, sources: Any = None, *, limit: int = 8) -> str:
+def resume_visible_skills(parsed: Any, sources: Any = None, *, limit: int = 16) -> str:
     """解析回显技能：模型给的具体名词 + 用户原文里明示的白名单技术名词。
 
     粗粒度大类由 focus_skills 剔除；原文只做白名单匹配，不读 JD、不推断、不改写，
