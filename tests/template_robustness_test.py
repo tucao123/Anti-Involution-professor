@@ -169,7 +169,7 @@ def main():
             ("AI 神态复原平台 · 合规人像神态动画系统 2026年7月\n至今 技术栈：FastAPI",
              "AI 神态复原平台 · 合规人像神态动画系统", "2026年7月 - 至今", "技术栈：FastAPI"),
             ("问渠 — 1688 智能体\n独立开发 2026年10月 - 至今 技术栈：Python",
-             "问渠 — 1688 智能体", "2026年10月 - 至今", "独立开发 技术栈：Python"),
+             "问渠 — 1688 智能体 独立开发", "2026年10月 - 至今", "技术栈：Python"),
         )
         ok("项目时间从标题/正文中抽出为独立字段",
            all(docx_template.split_project_parts(text) == (name, time, body)
@@ -185,6 +185,15 @@ def main():
            all(docx_template.split_project_parts(text)[1].count(" - ") == 1
                for text in time_variants),
            str([docx_template.split_project_parts(x)[1] for x in time_variants]))
+        role_cases = (
+            ("项目A 负责人 2026年7月至今 技术栈：Python", "负责人"),
+            ("项目B 核心成员 2023.09-2027.06 项目简介：做了什么", "核心成员"),
+        )
+        ok("角色词留在项目标题行，不塞进正文",
+           all(docx_template.split_project_parts(text)[0].endswith(role) and
+               role not in docx_template.split_project_parts(text)[2]
+               for text, role in role_cases),
+           str([docx_template.split_project_parts(x) for x, _ in role_cases]))
         timed_export = docx_template.render(raw, {
             "target_role": "后端工程师", "projects": [timed_cases[0][0]]})
         timed_doc = Document(io.BytesIO(timed_export))

@@ -46,7 +46,6 @@ _TIME_PARTS = re.compile(
     r"^(?P<start>\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?)"
     r"(?:\s*[-—~至到]?\s*(?P<end>\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?|至今|今))?$")
 _BODY_MARKER = re.compile(r"(?:技术栈|项目简介|项目描述|核心职责|工作职责|岗位职责|职责)\s*[:：]")
-_ROLE_SUFFIX = re.compile(r"\s+(独立开发|负责人|核心成员|开发者|主导|参与)\s*$")
 
 
 class DocxUnavailable(RuntimeError):
@@ -197,12 +196,9 @@ def split_project_parts(value: Any) -> tuple[str, str, str] | None:
     marker = _BODY_MARKER.search(text)
     if marker:
         # 「技术栈：/项目简介：」是正文边界，不能并进项目名。
+        # 「独立开发 / 负责人」这类角色词属于标题，留在项目名里不往正文塞。
         name = text[:marker.start()].strip(" \t-—:：")
         body = text[marker.start():].strip()
-        role = _ROLE_SUFFIX.search(name)
-        if role:
-            body = role.group(1) + " " + body
-            name = name[:role.start()].strip()
     else:
         timed = _TIME_RANGE_PROJECT.match(text)
         if timed:
