@@ -132,15 +132,21 @@ def main():
         ok("照片位留灰色占位框",
            "<v:rect" in doc_xml and "#D9D9D9" in doc_xml,
            "missing gray placeholder")
-        ok("模板保留分隔线 / 装饰图组件", vml(raw) == (15, 1, 6, 0), str(vml(raw)))
+        ok("模板保留分隔线 / 装饰图组件", vml(raw) == (13, 1, 6, 0), str(vml(raw)))
         import re as _re
         _title_tables = _re.findall(r'<w:tbl>.*?</w:tbl>', doc_xml, _re.S)
-        ok("五个标题黑块改为随文表格（跨页不错位）",
-           len(_title_tables) == 5 and
+        ok("六个标题黑块改为随文表格（跨页不错位）",
+           len(_title_tables) == 6 and
            all('w:fill="1E1E1E"' in table and 'w:val="FFFFFF"' in table
                for table in _title_tables) and
            'WS_Shape_17' not in doc_xml,
            "%d tables / shape17=%s" % (len(_title_tables), 'WS_Shape_17' in doc_xml))
+        _textboxes = re.findall(r'<w:txbxContent>(.*?)</w:txbxContent>', doc_xml, re.S)
+        ok("个人信息标题与其余标题同款（随文表格，不再来自浮动文本框）",
+           doc_xml.count("个人信息") == 1 and
+           doc_xml.count("Personal information") == 1 and
+           not any("个人信息" in box for box in _textboxes) and
+           '>个人信息<' in doc_xml and '>Personal information<' in doc_xml)
         split_project = docx_template._split_project(
             "员工答疑机器人 2026年 7月 - 2026年 8月 技术栈：Python + LlamaIndex")
         ok("项目起止时间不被当成项目名分隔符",

@@ -19,6 +19,7 @@ from docx import Document  # noqa: E402
 from docx.oxml.ns import qn  # noqa: E402
 from docx.shared import Cm, Pt  # noqa: E402
 from lxml import etree  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 import docx_template  # noqa: E402
 import resume_templates  # noqa: E402
@@ -31,6 +32,7 @@ R_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 # 章节标题：中文 → 原版英文。标题黑块原本是浮动 VML，跨页后会与文字脱节；
 # 改成随文字流动的单行表格：左单元格黑底白字，右单元格原版英文，行高继承原件。
 SECTION_TITLES = {
+    "个人信息": "Personal information",
     "教育背景": "Educational background",
     "项目经历": "Project experience",
     "校园经历": "Campus experience",
@@ -112,15 +114,58 @@ def _w(tag: str, **attrs: str):
     return element
 
 
+def flatten_personal_header(doc) -> None:
+    """把背景图里“个人信息”的浮动黑块改成与其他标题一致的通栏横线。
+
+    原图的黑块比随文表格窄 5pt、左移 5pt，横线又从黑块右边缘才开始；
+    清掉黑块并把横线补到最左侧，表格标题盖上去后六个标题外观完全相同。
+    """
+    def dark(pixel) -> bool:
+        return pixel[3] > 200 and max(pixel[:3]) < 80
+
+    for rel_id, rel in list(doc.part.rels.items()):
+        if "Merge13Paths" not in str(getattr(rel, "target_ref", "") or ""):
+            continue
+        part = rel.target_part
+        image = Image.open(io.BytesIO(part.blob)).convert("RGBA")
+        width = 0
+        while width < image.width and dark(image.getpixel((width, 0))):
+            width += 1
+        height = 0
+        while height < image.height and dark(image.getpixel((0, height))):
+            height += 1
+        assert 300 < width < 500 and 80 < height < 160, (width, height)
+        line_height = 0
+        probe_x = min(width + 10, image.width - 1)
+        probe_y = height - 1
+        while probe_y >= 0 and dark(image.getpixel((probe_x, probe_y))):
+            line_height += 1
+            probe_y -= 1
+        assert 3 <= line_height <= 10, line_height
+        for y in range(height):
+            for x in range(width):
+                image.putpixel((x, y), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((0, height - line_height, image.width - 1, height - 1),
+                       fill=(0, 0, 0, 255))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        part._blob = buffer.getvalue()
+        return
+    raise AssertionError("未找到个人信息背景图关系")
+
+
 def tableize_section_titles(doc) -> int:
     """把五个浮动黑块标题换成表格标题，任何简历、任何分页都不会错位。
 
     保留原版 run（字体/字号/加粗/颜色）和段前间距，只改变承载容器：
     spacer 段落承接原来的段前距离，表格左格是黑块，右格是英文副标题。
+    个人信息标题原本放在 VML 文本框里，这里也一并提到随文表格，
+    让六个标题的黑块尺寸、缩进和英文位置完全一致。
     """
     converted = 0
     for paragraph in list(doc.element.iter(NS_W + "p")):
-        runs = [run for run in paragraph.findall(NS_W + "r")]
+        runs = list(paragraph.iter(NS_W + "r"))
         texts = ["".join(t.text or "" for t in run.findall(NS_W + "t")).strip()
                  for run in runs]
         zh_index = next((i for i, text in enumerate(texts) if text in SECTION_TITLES), None)
@@ -295,7 +340,8 @@ def main() -> None:
         photo_pict.append(rect)
     # 4×41pt 的竖排点状图会落在校园经历左侧，渲染成莫名其妙的黑点，去掉。
     drop_image("Merge3Paths", "竖排点状装饰")
-    # 浮动黑块跨页会与文字脱节，五个章节标题统一改成随文字流动的表格。
+    # 个人信息黑块来自背景图，先清掉并补通栏线，六个标题再用同一套随文表格。
+    flatten_personal_header(doc)
     converted = tableize_section_titles(doc)
     assert converted == len(SECTION_TITLES), "标题表格化数量异常：%d" % converted
 
