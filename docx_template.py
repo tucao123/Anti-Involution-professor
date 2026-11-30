@@ -46,6 +46,10 @@ _TIME_PARTS = re.compile(
     r"^(?P<start>\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?)"
     r"(?:\s*[-—~至到]?\s*(?P<end>\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?|至今|今))?$")
 _BODY_MARKER = re.compile(r"(?:技术栈|项目简介|项目描述|核心职责|工作职责|岗位职责|职责)\s*[:：]")
+# 技术栈列表统一用中文顿号「、」；遇到下一个正文边界就停，括号里的说明性逗号不算分隔符。
+_STACK_BLOCK = re.compile(
+    r"技术栈\s*[:：]\s*(?P<stack>.+?)\s*"
+    r"(?=(?:项目简介|项目描述|项目概述|核心职责|工作职责|岗位职责|职责)\s*[:：]|$)", re.S)
 
 
 class DocxUnavailable(RuntimeError):
@@ -181,6 +185,36 @@ def _normalize_project_time(raw: str) -> str:
     return start + " - " + end
 
 
+def _normalize_stack_separators(body: str) -> str:
+    """技术栈条目统一用中文顿号「、」隔开；括号内的逗号保留原文。"""
+    def replace(match: Any) -> str:
+        stack = match.group("stack")
+        result: list[str] = []
+        depth = 0
+        index = 0
+        while index < len(stack):
+            char = stack[index]
+            if char in "（(":
+                depth += 1
+            elif char in "）)" and depth:
+                depth -= 1
+            if depth == 0 and char in ",，、;；":
+                if result and result[-1] != "、":
+                    result.append("、")
+                index += 1
+                while index < len(stack) and stack[index] == " ":
+                    index += 1
+                continue
+            result.append(char)
+            index += 1
+        cleaned = re.sub(r"、{2,}", "、", "".join(result).strip(" 、"))
+        # 正则吞掉了与下一个正文边界之间的空格，补一个回来避免粘连。
+        tail = " " if match.group(0) and match.group(0)[-1].isspace() else ""
+        return "技术栈：" + cleaned + tail
+
+    return _STACK_BLOCK.sub(replace, body)
+
+
 def split_project_parts(value: Any) -> tuple[str, str, str] | None:
     """把项目条目拆成「项目名 / 时间 / 正文」；时间可为空。"""
     text = str(value or "").strip()
@@ -213,7 +247,7 @@ def split_project_parts(value: Any) -> tuple[str, str, str] | None:
         return None
     if re.search(r"[。！？；;，,]$", name):
         return None
-    return name, time, body
+    return name, time, _normalize_stack_separators(body)
 
 
 def _split_project(value: Any) -> tuple[str, str] | None:

@@ -194,6 +194,16 @@ def main():
                role not in docx_template.split_project_parts(text)[2]
                for text, role in role_cases),
            str([docx_template.split_project_parts(x) for x, _ in role_cases]))
+        stack_cases = (
+            ("问答 2026年10月 - 至今 技术栈：Python, FastAPI, Pydantic, Uvicorn 项目简介：做了什么",
+             "技术栈：Python、FastAPI、Pydantic、Uvicorn 项目简介：做了什么"),
+            ("AI 2026年7月至今 技术栈：FastAPI + Python；SQLAlchemy（MIT，支持非人脸），Vue 3 项目简介：演示",
+             "技术栈：FastAPI + Python、SQLAlchemy（MIT，支持非人脸）、Vue 3 项目简介：演示"),
+        )
+        ok("技术栈分隔符统一为中文顿号，括号内逗号保留",
+           all(docx_template.split_project_parts(text)[2] == body
+               for text, body in stack_cases),
+           str([docx_template.split_project_parts(x)[2] for x, _ in stack_cases]))
         timed_export = docx_template.render(raw, {
             "target_role": "后端工程师", "projects": [timed_cases[0][0]]})
         timed_doc = Document(io.BytesIO(timed_export))
