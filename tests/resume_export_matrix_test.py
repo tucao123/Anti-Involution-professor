@@ -105,8 +105,8 @@ def atoms(sample: dict, slot: str) -> list[str]:
             text = str(item).strip()
             if not text:
                 continue
-            parts = docx_template._split_project(text)
-            pieces.extend(parts if parts else (text,))
+            parts = docx_template.split_project_parts(text)
+            pieces.extend((p for p in parts if p) if parts else (text,))
         return [x for x in pieces if x and len(x) >= 2]
     if slot in ("experiences", "certificates"):
         items = value if isinstance(value, list) else [value]
@@ -163,15 +163,20 @@ def main():
                     ok(label + " %s 逐字保留：%s" % (slot, piece[:18]),
                        piece in text, "missing in output")
             if "projects" in slots and sample.get("projects"):
-                names = [parts[0] for parts in
-                         (docx_template._split_project(str(x).strip()) for x in sample["projects"])
-                         if parts]
+                entries = [docx_template.split_project_parts(str(x).strip())
+                           for x in sample["projects"]]
+                names = [entry[0] for entry in entries if entry]
+                times = [entry[1] for entry in entries if entry and entry[1]]
                 if names:
                     bold_texts = {p.text.strip() for p in doc.paragraphs
                                   if p.text.strip() and
                                   all(r.bold for r in p.runs if r.text.strip())}
                     ok(label + " 项目名独立成行且加粗",
-                       all(name in bold_texts for name in names), str(bold_texts))
+                       all(any(name in text for text in bold_texts) for name in names),
+                       str(bold_texts))
+                    ok(label + " 项目时间跟随标题行加粗",
+                       all(any(time in text for text in bold_texts) for time in times),
+                       str((times, bold_texts)))
 
     # 同一模板内，不同简历的独有内容不能串味。
     for meta in templates:

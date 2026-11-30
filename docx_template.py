@@ -35,6 +35,13 @@ _TIME_RANGE_PROJECT = re.compile(
     r"^\s*(?P<name>[^:：\n]{1,40}?)\s*"
     r"(?P<time>\d{4}[年./-]\s*\d{1,2}月?\s*[-—~至]\s*\d{4}[年./-]\s*\d{1,2}月?)"
     r"\s+(?P<body>.+?)\s*$", re.S)
+# 项目时间可能写成「2026年7月\n至今」「2026年10月 - 至今」「2023.09-2027.06」。
+# 抽出后作为标题行右对齐的加粗字段，正文里不再重复出现。
+_PROJECT_TIME = re.compile(
+    r"\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?"
+    r"(?:\s*[-—~至到]?\s*(?:\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?|至今|今))?")
+_BODY_MARKER = re.compile(r"(?:技术栈|项目简介|项目描述|核心职责|工作职责|岗位职责|职责)\s*[:：]")
+_ROLE_SUFFIX = re.compile(r"\s+(独立开发|负责人|核心成员|开发者|主导|参与)\s*$")
 
 
 class DocxUnavailable(RuntimeError):
@@ -156,28 +163,51 @@ def _value(fields: dict[str, Any], key: str) -> str:
     return str(raw or "")
 
 
-def _split_project(value: Any) -> tuple[str, str] | None:
-    """把「项目名：内容」拆成标题与正文；无法可靠识别时返回 None。"""
+def split_project_parts(value: Any) -> tuple[str, str, str] | None:
+    """把项目条目拆成「项目名 / 时间 / 正文」；时间可为空。"""
     text = str(value or "").strip()
     if not text:
         return None
-    # 先认完整日期区间：把「项目名 + 起止时间」整体作为加粗标题，正文从技术栈开始。
-    timed = _TIME_RANGE_PROJECT.match(text)
-    if timed:
-        name = timed.group("name").strip(" \t-—:：")
-        body = timed.group("body").strip()
-        if name and body and len(name) <= 40:
-            return name + " " + timed.group("time").strip(), body
-    match = _PROJECT_SPLIT.match(text)
-    if not match:
-        return None
-    name = match.group("name").strip(" \t-—:：")
-    body = match.group("body").strip()
+    time = ""
+    found = _PROJECT_TIME.search(text)
+    if found:
+        time = re.sub(r"\s+", " ", found.group()).strip()
+        text = re.sub(r"\s+", " ", text[:found.start()] + " " + text[found.end():]).strip()
+
+    name = body = ""
+    marker = _BODY_MARKER.search(text)
+    if marker:
+        # 「技术栈：/项目简介：」是正文边界，不能并进项目名。
+        name = text[:marker.start()].strip(" \t-—:：")
+        body = text[marker.start():].strip()
+        role = _ROLE_SUFFIX.search(name)
+        if role:
+            body = role.group(1) + " " + body
+            name = name[:role.start()].strip()
+    else:
+        timed = _TIME_RANGE_PROJECT.match(text)
+        if timed:
+            name = timed.group("name").strip(" \t-—:：")
+            body = timed.group("body").strip()
+        else:
+            match = _PROJECT_SPLIT.match(text)
+            if match:
+                name = match.group("name").strip(" \t-—:：")
+                body = match.group("body").strip()
     if not name or not body or len(name) > 40:
         return None
     if re.search(r"[。！？；;，,]$", name):
         return None
-    return name, body
+    return name, time, body
+
+
+def _split_project(value: Any) -> tuple[str, str] | None:
+    """兼容旧调用：返回「项目名（含时间）/ 正文」。渲染用 split_project_parts。"""
+    parts = split_project_parts(value)
+    if not parts:
+        return None
+    name, time, body = parts
+    return (name + " " + time if time else name), body
 
 
 def set_run_text(run: Any, text: str) -> None:
@@ -272,6 +302,18 @@ def _tighten_project_body(paragraph: Any) -> None:
     from docx.shared import Cm
     paragraph.paragraph_format.space_before = Cm(0.175)
     paragraph.paragraph_format.space_after = Cm(0)
+
+
+def _add_project_time_tab(doc: Any, paragraph: Any) -> None:
+    """给项目标题行加右对齐制表位，让时间与小标题同行右对齐。"""
+    from docx.enum.text import WD_TAB_ALIGNMENT
+    from docx.shared import Cm
+    section = doc.sections[0]
+    right_indent = paragraph.paragraph_format.right_indent
+    right = right_indent.cm if right_indent is not None else 0
+    position = section.page_width - section.left_margin - section.right_margin
+    paragraph.paragraph_format.tab_stops.add_tab_stop(
+        position - Cm(right), WD_TAB_ALIGNMENT.RIGHT)
 
 
 def _hide_paragraph(paragraph: Any) -> None:
@@ -396,16 +438,18 @@ def _expand_list_fields(doc: Any, fields: dict[str, Any]) -> None:
             continue
         items = [str(item).strip() for item in value if str(item).strip()]
         if token == "projects":
-            rows: list[tuple[str, bool, bool]] = []
+            rows: list[tuple[str, bool, bool, bool]] = []
             for item in items:
-                parts = _split_project(item)
+                parts = split_project_parts(item)
                 if parts:
-                    rows.append((parts[0], True, False))
-                    rows.append((parts[1], False, True))
+                    name, time, body = parts
+                    title = name + ("\t" + time if time else "")
+                    rows.append((title, True, False, bool(time)))
+                    rows.append((body, False, True, False))
                 else:
-                    rows.append((item, False, True))
+                    rows.append((item, False, True, False))
         else:
-            rows = [(item, False, False) for item in items]
+            rows = [(item, False, False, False) for item in items]
         if not rows or (token != "projects" and len(rows) <= 1):
             continue
         element = paragraph._p
@@ -425,8 +469,11 @@ def _expand_list_fields(doc: Any, fields: dict[str, Any]) -> None:
             anchor = clone
             clones.append(clone)
 
-        def fill(target: Any, text: str, bold: bool, body: bool, index: int) -> None:
+        def fill(target: Any, text: str, bold: bool, body: bool,
+                 timed: bool, index: int) -> None:
             _fill_paragraph(target, {token: text}, bold=bold)
+            if timed:
+                _add_project_time_tab(doc, target)
             if body:
                 _tighten_project_body(target)
             if token == "education" and index > 0:

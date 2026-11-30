@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from docx import Document  # noqa: E402
-from docx.enum.text import WD_ALIGN_PARAGRAPH  # noqa: E402
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT  # noqa: E402
 from docx.oxml.ns import qn  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -165,6 +165,31 @@ def main():
         ok("项目起止时间不被当成项目名分隔符",
            split_project is not None and "2026年 7月 - 2026年 8月" in split_project[0]
            and split_project[1].startswith("技术栈"), str(split_project))
+        timed_cases = (
+            ("AI 神态复原平台 · 合规人像神态动画系统 2026年7月\n至今 技术栈：FastAPI",
+             "AI 神态复原平台 · 合规人像神态动画系统", "2026年7月 至今", "技术栈：FastAPI"),
+            ("问渠 — 1688 智能体\n独立开发 2026年10月 - 至今 技术栈：Python",
+             "问渠 — 1688 智能体", "2026年10月 - 至今", "独立开发 技术栈：Python"),
+        )
+        ok("项目时间从标题/正文中抽出为独立字段",
+           all(docx_template.split_project_parts(text) == (name, time, body)
+               for text, name, time, body in timed_cases),
+           str([docx_template.split_project_parts(x[0]) for x in timed_cases]))
+        timed_export = docx_template.render(raw, {
+            "target_role": "后端工程师", "projects": [timed_cases[0][0]]})
+        timed_doc = Document(io.BytesIO(timed_export))
+        title_para = next(p for p in timed_doc.paragraphs
+                          if p.text.startswith("AI 神态复原平台"))
+        body_para = next(p for p in timed_doc.paragraphs
+                         if p.text.startswith("技术栈"))
+        ok("项目时间在小标题行右对齐加粗，正文不再重复",
+           "2026年7月 至今" in title_para.text and "\t" in title_para.text and
+           all(r.bold for r in title_para.runs if r.text.strip()) and
+           any(t.alignment == WD_TAB_ALIGNMENT.RIGHT
+               for t in title_para.paragraph_format.tab_stops) and
+           "至今" not in body_para.text and "2026年" not in body_para.text,
+           str((title_para.text, [t.alignment for t in title_para.paragraph_format.tab_stops],
+                body_para.text[:60])))
         edu = _split_education(
             "洛阳理工学院 计算机科学与技术（本科） 2023年 9月 - 2027年 6月\n"
             "• 主修课程：计算机组成原理、操作系统")
