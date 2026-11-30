@@ -1708,7 +1708,7 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
     try{
       fb=await api('/api/llm',{task:'answer_feedback',payload:{question:q.slice(0,200),answer:ans.slice(0,400),project:String($('#ivProj').value||'').trim().slice(0,600),mode:IV.mode,gaps:IV.gaps,materials:IV.materials}});
     }catch(e){fb=null}
-    const feedback=fb&&fb.data?fb.data.feedback:'已记录。建议按「背景 → 动作 → 结果」补一句可核对的产出。';
+    const feedback=fb&&fb.data?fb.data.feedback:'已记录。这句话还缺一个你自己做出的结果，补上才站得住。';
     const tip=fb&&fb.data?fb.data.tip:'下一题试着说清你当时的判断依据。';
     IV.qa.push({q,a:ans,feedback,tip});
     const card=qCard||(btn&&btn.closest('.iv-q-card'));
