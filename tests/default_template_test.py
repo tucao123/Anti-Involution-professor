@@ -255,6 +255,9 @@ def main():
        local_vlm.coerce_identity({"age": "19173330311"})["age"] == "")
 
     # 前端：用户侧固定默认模板，管理后台只替换默认模板，话术提取需人工确认。
+    ok("年龄/政治面貌占位符只显示字段标题",
+       'id="rpAge" placeholder="年龄"' in HTML and
+       'id="rpPolitics" placeholder="政治面貌"' in HTML)
     ok("用户侧无模板下拉", 'id="rpTemplateHint"' in HTML and 'id="rpTemplate"' not in HTML)
     ok("导出固定 default 模板", "rpTemplate()" in HTML and "return RP.templates[0]||null" in HTML)
     ok("管理端上传固定 default", "fd.append('id','default')" in HTML)
