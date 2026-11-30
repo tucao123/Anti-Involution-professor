@@ -201,6 +201,14 @@ def main():
         {"polished": {"experiences": ["一", "二", "三"]}}, {"experiences": ["原文一"]})
     ok("模型多拆经历时按输入条数截断且不缩水",
        aligned_more["polished"]["experiences"] == ["原文一"], str(aligned_more))
+    long_source = "长" * 1000
+    long_aligned = local_vlm._align_polish(
+        {"polished": {"experiences": ["改写"] * 21}},
+        {"experiences": [long_source] + ["经历%d" % i for i in range(20)]})
+    ok("润色对齐沿用解析上限 1200 字 / 20 条",
+       len(long_aligned["polished"]["experiences"]) == 20 and
+       long_aligned["polished"]["experiences"][0] == long_source,
+       str([len(x) for x in long_aligned["polished"]["experiences"]]))
     shrunk = local_vlm._align_polish(
         {"polished": {"summary": "熟悉 Python。",
                       "experiences": ["用 SQL 分组统计"],

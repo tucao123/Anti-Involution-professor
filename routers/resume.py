@@ -111,6 +111,21 @@ def local_vlm_extract(req: LocalVLMExtractRequest, request: Request):
                          *(profile.get("work_context") or []),
                          *(profile.get("project_context") or [])]
         resume_skills = skill_text.resume_visible_skills(parsed_skill_items, skill_sources)
+        # 解析会话：服务端保留已过闸门的岗位字段作为润色基准，前端字段只作用户编辑覆盖。
+        # 个人概述 / 身份字段按既定边界只留浏览器，不进会话。
+        def _lines(items):
+            return [str(x).replace("\n", " ").strip()[:1200]
+                    for x in list(items or [])[:20] if str(x).strip()]
+
+        works = _lines(profile.get("work_context") or [])
+        projects = _lines(profile.get("project_context") or [])
+        if not works and not projects:
+            works = _lines(profile.get("experience_context") or [])
+        polish_sid = resume_parse.save_polish_source({
+            "target_role": profile.get("target_role") or profile.get("job_title_hint") or "",
+            "experiences": works,
+            "skills": resume_skills,
+        })
         # 项目漏项不静默：按原文里的「项目简介 / 项目名称」标记核对，少了就明示。
         expected = len(re.findall(r"项目简介[:：]|项目名称[:：]", raw_text))
         actual = len(profile.get("project_context") or [])
@@ -135,6 +150,7 @@ def local_vlm_extract(req: LocalVLMExtractRequest, request: Request):
         req.file_base64 = None
     return {
         "ok": True,
+        "session_id": polish_sid,   # 润色复用解析会话；仅含岗位字段，不含原文 / 身份信息
         "engine": "resume-llm",
         "model": (result["llm_status"].get("api", {}).get("model") if result["model_mode"] == "api"
                   else local_vlm.model_name()),
@@ -163,7 +179,7 @@ def local_vlm_extract(req: LocalVLMExtractRequest, request: Request):
                   if result["model_mode"] == "api" else "本机模型（全程不出网）")),
     }
 
-_Line = Annotated[str, Field(max_length=800)]
+_Line = Annotated[str, Field(max_length=1200)]
 
 
 class ResumePolishRequest(BaseModel):
@@ -171,7 +187,7 @@ class ResumePolishRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     target_role: str = Field(default="", max_length=80)
     summary: str = Field(default="", max_length=1200)
-    experiences: list[_Line] = Field(default_factory=list, max_length=16)
+    experiences: list[_Line] = Field(default_factory=list, max_length=20)
     skills: str = Field(default="", max_length=1200)
     selected: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
     # 深度编排开关：默认关闭，走影子模式（只给计划、不改导出）。
@@ -180,6 +196,10 @@ class ResumePolishRequest(BaseModel):
     model_mode: Literal["api", "local"] | None = None
     outbound_consent: bool = False
     auto_fallback: bool = False
+    # 解析→润色复用：带 session_id 时服务端用解析结构化字段做基准；
+    # session_overrides 列出用户手动改过的字段，其余不一致视为前端与解析结果漂移。
+    session_id: str | None = Field(default=None, max_length=64)
+    session_overrides: list[str] = Field(default_factory=list, max_length=8)
 
 
 # ---- 事实串味闸门：只抓数字 / 英文专名 / 引号专名，中文通用表达不算事实 ----
@@ -304,11 +324,36 @@ def _card_attribution(sections: list[dict[str, Any]] | None,
 @router.post("/api/resume-polish")
 def resume_polish(req: ResumePolishRequest, request: Request):
     """按所选模式润色；两种模式共用后面的事实 / 话术 / 编排闸门。"""
+    fields = {"target_role": req.target_role, "summary": req.summary,
+              "experiences": list(req.experiences), "skills": req.skills,
+              "selected": list(req.selected)}
+    # 解析→润色：服务端以解析会话里的结构化字段为基准，前端只传用户手动编辑的覆盖。
+    # 身份 / 个人概述按既定边界不进会话，仍走浏览器提交的脱敏值。
+    if req.session_id:
+        base = resume_parse.get_polish_source(req.session_id)
+        if base is None:
+            return fail(410, "POLISH_SESSION_EXPIRED", "解析会话已过期，请重新解析后再润色")
+        overrides = set(req.session_overrides or [])
+        labels = {"target_role": "求职意向", "experiences": "工作 / 项目经历", "skills": "技能"}
+        for key in ("target_role", "experiences", "skills"):
+            original = base.get(key)
+            if not original or key in overrides:
+                continue
+            incoming = fields[key]
+            if incoming and incoming != original:
+                privacy.audit("resume_polish_session_drift", detail=key)
+                return fail(409, "POLISH_SESSION_MISMATCH",
+                            "解析会话中的%s与提交内容不一致，请重新解析或确认手动修改" % labels[key])
+            fields[key] = original
+        privacy.audit("resume_polish_session_reused", req.session_id,
+                      "fields=%d overrides=%d" % (len(base), len(overrides)))
     # 匹配扩维：岗位与技能同样能命中范式，不只是经历文本。召回只用于 few-shot，不等于采纳。
-    matched = phrase_cards.match(list(req.experiences) + [req.target_role, req.skills], limit=3)
+    matched = phrase_cards.match(list(fields["experiences"]) +
+                                 [fields["target_role"], fields["skills"]], limit=3)
     recalled_cards = [c["id"] for c in matched]
-    payload = {"target_role": req.target_role, "summary": req.summary,
-               "experiences": req.experiences, "skills": req.skills, "selected": req.selected,
+    payload = {"target_role": fields["target_role"], "summary": fields["summary"],
+               "experiences": fields["experiences"], "skills": fields["skills"],
+               "selected": fields["selected"],
                "phrase_examples": phrase_cards.format_examples(matched)}
     if req.deep_layout:
         # 深度编排：带上卡 id 与契约提示词，让 agent 输出带 source_ref 的布局计划。
@@ -338,10 +383,11 @@ def resume_polish(req: ResumePolishRequest, request: Request):
                          "layout_plan": raw_plan}):
         privacy.audit("resume_polish_output_rejected", detail="PII_IN_OUTPUT")
         return fail(400, "OUTPUT_CONTAINS_PERSONAL_DATA", "模型输出含个人信息，已整批拒绝")
-    if len(polished.get("experiences") or []) != len(req.experiences):
+    if len(polished.get("experiences") or []) != len(fields["experiences"]):
         return fail(400, "POLISH_COUNT_MISMATCH", "经历条数与输入不一致，已拒绝该结果")
-    source_fields = {"summary": req.summary, "experiences": req.experiences, "skills": req.skills,
-                     "target_role": req.target_role, "selected": req.selected}
+    source_fields = {"summary": fields["summary"], "experiences": fields["experiences"],
+                     "skills": fields["skills"], "target_role": fields["target_role"],
+                     "selected": fields["selected"]}
     if _fact_drift(source_fields, polished):
         # 只记动作，绝不记差集内容 / 字段值，避免把幻觉事实写进审计。
         privacy.audit("resume_polish_fact_drift", detail="FACT_DRIFT")
@@ -350,8 +396,9 @@ def resume_polish(req: ResumePolishRequest, request: Request):
                 "ok": False,
                 "error": "FACT_DRIFT",
                 "message": "本次润色结果含原文没有的事实，已拦截；仅保留诊断，请按诊断清单补充信息后重试。",
-                "polished": {"summary": req.summary, "experiences": list(req.experiences),
-                             "skills": req.skills},
+                "polished": {"summary": fields["summary"],
+                             "experiences": list(fields["experiences"]),
+                             "skills": fields["skills"]},
                 "diagnostics": diagnostics,
                 "note": "已拦截事实串味，未采用模型润色文本。",
                 "recalled_cards": recalled_cards, "applied_cards": [], "applied_by": {},

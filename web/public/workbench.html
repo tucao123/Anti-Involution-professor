@@ -993,7 +993,8 @@ const RP=(()=>{const v=(()=>{try{return JSON.parse(localStorage.getItem(LS.polis
   const versions=(v.versions||[]).slice(-RP_MAX_VERSIONS), saved=typeof v.version==='number'?v.version:-1;
   return {templates:[],version:saved>=0&&saved<versions.length?saved:versions.length-1,
     versionBase:typeof v.versionBase==='number'?v.versionBase:0,
-    versions:versions,diagnostics:[],layoutPlan:null,layoutStatus:'shadow'}})();
+    versions:versions,diagnostics:[],layoutPlan:null,layoutStatus:'shadow',
+    parseSessionId:'',parseFields:null}})();
 function rpSave(){try{localStorage.setItem(LS.polish,JSON.stringify({versions:RP.versions.slice(-RP_MAX_VERSIONS),version:RP.version,versionBase:RP.versionBase}))}catch(e){}}
 /* 模型模式：滑动框在内存里选择，默认本机；线上失败一律自动降级本机（不再勾选） */
 const RP_MODE={api:false,local:false};
@@ -1043,8 +1044,8 @@ function rpRedact(f){const sub=v=>{let s=String(v||'');
       .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,'[邮箱已脱敏]')
       .replace(/\d{17}[\dXx]/g,'[证件号已脱敏]')};
   return {target_role:sub(f.role).slice(0,80),summary:sub(f.summary).slice(0,1200),
-    // 与导出 / 后端契约对齐：16 条、1200 字。少送会让润色结果覆盖掉后半段经历与技能。
-    experiences:f.experiences.map(sub).slice(0,16),skills:sub(f.skills).slice(0,1200)};}
+    // 与解析 / 导出 / 后端契约对齐：20 条、1200 字。少送会让润色结果覆盖掉后半段经历与技能。
+    experiences:f.experiences.map(sub).slice(0,20),skills:sub(f.skills).slice(0,1200)};}
 function rpTemplate(){return RP.templates[0]||null}
 async function loadPolishTemplates(){const r=await getJson('/api/resume-templates');
   RP.templates=((r&&r.templates)||[]).filter(t=>t.meta&&t.meta.enabled);
@@ -1052,6 +1053,12 @@ async function loadPolishTemplates(){const r=await getJson('/api/resume-template
   if(hint)hint.textContent=RP.templates.length?RP.templates[0].meta.name:'默认模板不可用';
 }
 async function rpCall(selected){const payload=rpRedact(rpFields());payload.selected=selected||[];
+  // 解析会话：服务端以解析结构化字段为基准；只有与解析快照不同的字段才算用户手改。
+  if(RP.parseSessionId&&RP.parseFields){
+    payload.session_id=RP.parseSessionId;
+    payload.session_overrides=Object.keys(RP.parseFields).filter(k=>
+      JSON.stringify(payload[k])!==JSON.stringify(RP.parseFields[k]));
+  }
   payload.deep_layout=true; // 默认深度编排，无需勾选
   Object.assign(payload,rpModeOpts());
   return await api('/api/resume-polish',payload);}
@@ -1108,12 +1115,12 @@ $('#rpRun').onclick=async()=>{const f=rpFields();
 async function rpExport(kind){const t=rpTemplate();if(!t){toast('暂无可用模板');return}
   const f=rpFields(), pv=(RP.versions[RP.version]||{}).polished||{};
   // 导出优先用当前版本的润色结果；没有润色结果时回退到用户填写的原文。
-  // 旧版本可能按内部换行拆出超过 16 条：相邻合并，不丢内容也不被接口拒绝。
+  // 旧版本可能按内部换行拆出超过 20 条：相邻合并，不丢内容也不被接口拒绝。
   const capN=(a,n)=>{const list=(a||[]).filter(Boolean);if(list.length<=n)return list;
     const out=[];for(let i=0;i<n;i++){const s=Math.floor(i*list.length/n),
       e=Math.floor((i+1)*list.length/n);out.push(list.slice(s,e).join('\n'))}return out};
-  const cap16=a=>capN(a,16);
-  const summary=pv.summary||f.summary, experiences=cap16(pv.experiences||f.experiences),
+  const cap20=a=>capN(a,20);
+  const summary=pv.summary||f.summary, experiences=cap20(pv.experiences||f.experiences),
         skills=pv.skills||f.skills;
   if(kind==='docx'){
     const btn=$('#rpDocx');btn.disabled=true;btn.textContent='导出中…';
@@ -1121,7 +1128,7 @@ async function rpExport(kind){const t=rpTemplate();if(!t){toast('暂无可用模
       const payload={template_id:t.meta.id,name:f.name,contact:f.contact,email:f.email,
         school:f.school,age:f.age,politics:f.politics,target_role:f.role,
         summary:summary,education:f.education,experiences:experiences,skills:skills,
-        projects:cap16(f.projects),certificates:capN(rpLines(f.extra),20)};
+        projects:cap20(f.projects),certificates:capN(rpLines(f.extra),20)};
       // 深度编排计划随导出带出（默认开启），服务端一律重新校验；没有计划则走确定性拆段。
       if(RP.layoutPlan) payload.layout_plan=RP.layoutPlan;
       const r=await fetch('/api/resume-export',{method:'POST',credentials:'same-origin',
@@ -1341,8 +1348,8 @@ function renderParseResult(d){
   const certs=(p.certificates||[]).slice(0,10).join('、');
   const honors=(p.honors||[]).slice(0,8).join('、');
   // 后端已把「工作经历」与「项目经历」拆成两个数组；一个条目压成一行，
-  // 内部「技术栈 / 职责」换行不能再被 rpLines 拆成新条目（否则会超出 16 条上限）。
-  const oneLine=a=>(Array.isArray(a)?a:[]).filter(Boolean).slice(0,16)
+  // 内部「技术栈 / 职责」换行不能再被 rpLines 拆成新条目（否则会超出 20 条上限）。
+  const oneLine=a=>(Array.isArray(a)?a:[]).filter(Boolean).slice(0,20)
     .map(x=>String(x).replace(/\s*\n+\s*/g,' ').trim());
   const works0=oneLine(p.work_context), projs=oneLine(p.project_context);
   // 只有两者都空时才回退到旧版合集，避免项目同时出现在经历框和项目框。
@@ -1380,6 +1387,11 @@ function renderParseResult(d){
     education:(d.resume_education&&d.resume_education.detail)||($('#insEdu')?$('#insEdu').value.trim():''),
     certificates:[certs,honors].filter(Boolean).join('、'),
     projects:projs});
+  // 解析会话基准：只存岗位字段（概述 / 身份仍只留浏览器），用于服务端交叉校验。
+  const parsedBase=rpRedact({role:role,experiences:works,skills:skills});
+  RP.parseSessionId=d.session_id||'';
+  RP.parseFields={target_role:parsedBase.target_role,
+    experiences:parsedBase.experiences,skills:parsedBase.skills};
   // 目标 JD 由用户在洞察页自行填写；旧简历文本不再被误当作 JD。
   if(role)autoSet('#ivRole',role,'role');
   // 简历解析出的项目就是用户真实项目，直接带入面试，不再标注「草稿 / 请改成真实项目」

@@ -41,6 +41,9 @@ def main() -> int:
               text.count("stageProgress(") >= 4 and "首次加载约 1 分钟" in text)
         check("面试逐题与报告有明确阶段状态",
               text.count("ivStage(") >= 5 and "正在生成面试报告" in text)
+        check("润色请求带解析会话与手改覆盖字段",
+              "payload.session_id=RP.parseSessionId" in text and
+              "payload.session_overrides=" in text and "RP.parseFields=" in text)
         node = shutil.which("node")
         if node:
             scripts = "\n".join(re.findall(r"<script[^>]*>(.*?)</script>", text, re.S))

@@ -90,7 +90,7 @@ def main():
     ok("前端已删除单位名脱敏-还原链路",
        "rpRestoreOrgs" not in HTML and "RP.orgNames" not in HTML and "d.org_names" not in HTML)
     ok("导出直接用真名经历与项目（无还原函数）",
-       "experiences:experiences" in HTML and "projects:cap16(f.projects)" in HTML)
+       "experiences:experiences" in HTML and "projects:cap20(f.projects)" in HTML)
 
     # 列表展开 + 空章节隐藏：多条目各占一段、空章节标题与占位符都隐藏。
     fields = {s: "值-" + s for s in want}

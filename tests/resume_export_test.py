@@ -215,9 +215,9 @@ def main():
                long_field.json().get("error") == "BAD_REQUEST" and
                "name" in (long_field.json().get("message") or ""), str(long_field.json()))
             wide = admin.post("/api/resume-export", json={
-                **payload, "experiences": ["甲" * 600] * 16,
-                "projects": ["乙" * 600] * 16, "certificates": ["证书" * 10] * 16})
-            ok("导出上限对齐润色 800 字 / 16 条", wide.status_code == 200,
+                **payload, "experiences": ["甲" * 1000] * 20,
+                "projects": ["乙" * 1000] * 20, "certificates": ["证书" * 10] * 20})
+            ok("导出上限对齐润色 1200 字 / 20 条", wide.status_code == 200,
                str(wide.status_code) + wide.text[:120])
 
             audits = []
@@ -265,11 +265,11 @@ def main():
     ok("身份字段走独立通道回填", "d.resume_identity" in HTML and "iden.name" in HTML
        and "iden.contact" in HTML and "iden.summary" in HTML)
     ok("导出使用当前版本润色结果", "summary=pv.summary||f.summary" in HTML
-       and "experiences=cap16(pv.experiences||f.experiences)" in HTML)
-    ok("导出前收敛超限条目", "const capN=" in HTML and "const cap16=a=>capN(a,16)" in HTML
-       and "projects:cap16(f.projects)" in HTML and "capN(rpLines(f.extra),20)" in HTML)
+       and "experiences=cap20(pv.experiences||f.experiences)" in HTML)
+    ok("导出前收敛超限条目", "const capN=" in HTML and "const cap20=a=>capN(a,20)" in HTML
+       and "projects:cap20(f.projects)" in HTML and "capN(rpLines(f.extra),20)" in HTML)
     ok("润色载荷与导出契约对齐",
-       "experiences:f.experiences.map(sub).slice(0,16)" in HTML and
+       "experiences:f.experiences.map(sub).slice(0,20)" in HTML and
        "skills:sub(f.skills).slice(0,1200)" in HTML)
     ok("无可用模板时明确提示", "function rpTemplate(){return RP.templates[0]||null}" in HTML)
     ok("导出文件按姓名命名", "(f.name||'用户').replace" in HTML and "+'简历.docx'" in HTML)

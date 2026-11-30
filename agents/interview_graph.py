@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import uuid
 from typing import Any
@@ -30,14 +31,72 @@ _CHECKPOINTER = None
 # 报告红线：模型常把「补充指标」写成带具体数值的指令，用户会直接抄进简历。
 # 与简历润色链路共用事实指纹：原文 / 素材 / 缺口 / 用户回答里没出现过的令牌一律不留。
 _SAFE_REPORT_LINE = "补充一项可核对的量化结果（数量 / 耗时 / 占比均以原文数据为准）"
+_SAFE_REPORT_ADVICE = "在描述具体实践时补充一项可核对的耗时指标（数值以原文为准）"
+_SAFE_REPORT_ANCHOR = "补充一项可核对的量化结果（数值以原文为准）"
+
+# 通用技术名词不是用户经历里的硬事实，报告里提到它们不等于编造个人数据。
+# 这只放宽面试报告闸门，不影响简历润色的事实串味校验。
+_REPORT_GENERIC_TERMS = frozenset({
+    "rag", "llm", "agent", "embedding", "rerank", "chunk", "size", "prompt",
+})
+
+_NUM_UNIT = r"(?:%|％|ms|s|sec|秒|qps|tps|倍|万|亿|k|K|个|次|条|人|级|项)?"
+_PARAM_ASSIGN_RE = re.compile(
+    r"[A-Za-z_][A-Za-z0-9_]*\s*[=:：]\s*[<>=~≈]?\s*\d+(?:\.\d+)?\s*" + _NUM_UNIT + r"\+?",
+    re.I)
+_NUM_PHRASE_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])[<>=≈~]?\s*\d+(?:\.\d+)?\s*" + _NUM_UNIT + r"\+?", re.I)
+_PAREN_RE = re.compile(r"[（(]([^）)]{1,120})[）)]")
+_EN_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9+#.]*")
+_PH_PARAM = "相关参数（以原文为准）"
+_PH_NUM = "（数值以原文为准）"
+_PH_DETAIL = "（细节以原文为准）"
+
+
+def _repair_report_line(text: str, allowed: set[str], field: str) -> tuple[str, set[str]]:
+    """局部修复：剥掉未证实的数值 / 参数 / 工具名，保留其余句子骨架。
+
+    返回 (修复后文本, 仍未证实的令牌)。仍含硬事实或中文骨架过短时由调用方回退安全句。
+    """
+    from local_vlm import _fact_fingerprint
+
+    value = str(text or "").strip()
+    value = _PARAM_ASSIGN_RE.sub(_PH_PARAM, value)
+
+    def _paren(match: re.Match[str]) -> str:
+        inner = match.group(1)
+        bad = {t for t in _fact_fingerprint(inner) if t not in allowed}
+        return _PH_DETAIL if bad else match.group(0)
+
+    value = _PAREN_RE.sub(_paren, value)
+    value = _NUM_PHRASE_RE.sub(_PH_NUM, value)
+
+    def _english(match: re.Match[str]) -> str:
+        return match.group(0) if match.group(0).lower() in allowed else ""
+
+    value = _EN_TOKEN_RE.sub(_english, value)
+    value = re.sub(r"[<>=≈~/\-]+\s*(?=(?:数值|参数|细节)以原文为准)", "", value)
+    for placeholder in (_PH_PARAM, _PH_NUM, _PH_DETAIL):
+        while placeholder + placeholder in value:
+            value = value.replace(placeholder + placeholder, placeholder)
+        value = re.sub(r"(%s)(?:\s*[,，、]\s*%s)+" % (re.escape(placeholder), re.escape(placeholder)),
+                       r"\1", value)
+    value = re.sub(r"[，,、]\s*(?=[，,、）)])", "", value)
+    value = re.sub(r"\s{2,}", " ", value).strip(" ，,、；;：:")
+
+    remaining = {t for t in _fact_fingerprint(value) if t not in allowed}
+    chinese = re.findall(r"[\u4e00-\u9fff]", value)
+    if remaining or len(chinese) < 6:
+        return (_SAFE_REPORT_ADVICE if field == "advice" else _SAFE_REPORT_ANCHOR), remaining
+    return value, remaining
 
 
 def validate_report_facts(data: dict[str, Any], *, project: str = "",
                           materials: list | None = None, gaps: list | None = None,
                           answers: list | None = None) -> dict[str, Any]:
-    """报告出口事实闸门：剥掉未经验证的数字 / 参数 / 专名，只保留句式与安全表达。
+    """报告出口事实闸门：只剥未证实的数值 / 参数 / 专名，保留句子的有用部分。
 
-    返回新 dict 并附 fact_check.blocked / mode，原 data 不被就地修改。
+    返回新 dict 并附 fact_check.blocked / repaired / mode，原 data 不被就地修改。
     """
     from local_vlm import FACT_COMMON, _fact_fingerprint
 
@@ -47,7 +106,9 @@ def validate_report_facts(data: dict[str, Any], *, project: str = "",
             item = " ".join(str(v) for v in item.values())
         facts |= _fact_fingerprint(str(item))
 
+    allowed = set(FACT_COMMON) | facts | set(_REPORT_GENERIC_TERMS)
     blocked: list[dict[str, Any]] = []
+    repaired: list[dict[str, Any]] = []
     out = dict(data or {})
     for field in ("anchors", "advice"):
         items = out.get(field)
@@ -56,14 +117,18 @@ def validate_report_facts(data: dict[str, Any], *, project: str = "",
         kept = []
         for item in items:
             text = str(item).strip()
-            bad = sorted({t for t in _fact_fingerprint(text) if t not in FACT_COMMON} - facts)
-            if bad:
-                blocked.append({"field": field, "text": text[:160], "tokens": bad[:8]})
-                kept.append(_SAFE_REPORT_LINE)
-            else:
+            bad = sorted({t for t in _fact_fingerprint(text) if t not in allowed})
+            if not bad:
                 kept.append(text)
+                continue
+            fixed, remaining = _repair_report_line(text, allowed, field)
+            blocked.append({"field": field, "text": text[:160], "tokens": bad[:8]})
+            repaired.append({"field": field, "from": text[:160], "to": fixed[:160],
+                             "unresolved": sorted(remaining)[:8]})
+            kept.append(fixed)
         out[field] = kept
-    out["fact_check"] = {"blocked": blocked, "mode": "guarded" if blocked else "inferred"}
+    out["fact_check"] = {"blocked": blocked, "repaired": repaired,
+                         "mode": "guarded" if blocked else "inferred"}
     return out
 
 

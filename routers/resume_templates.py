@@ -30,7 +30,7 @@ class TemplateToggleRequest(BaseModel):
     enabled: bool
 
 
-_Line = Annotated[str, Field(max_length=800)]
+_Line = Annotated[str, Field(max_length=1200)]
 
 
 def _split_education(text: str) -> list[str]:
@@ -93,9 +93,9 @@ class ResumeExportRequest(BaseModel):
     target_role: str = Field(default="", max_length=80)
     summary: str = Field(default="", max_length=1200)
     education: str = Field(default="", max_length=1200)
-    experiences: list[_Line] = Field(default_factory=list, max_length=16)
+    experiences: list[_Line] = Field(default_factory=list, max_length=20)
     skills: str = Field(default="", max_length=1200)
-    projects: list[_Line] = Field(default_factory=list, max_length=16)
+    projects: list[_Line] = Field(default_factory=list, max_length=20)
     certificates: list[_Line] = Field(default_factory=list, max_length=20)
     # 可选编排计划：服务端一律重新校验，绝不信任前端传来的 text / source_ref。
     layout_plan: dict[str, Any] = Field(default_factory=dict)

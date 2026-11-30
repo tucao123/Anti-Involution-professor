@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import secrets
 import threading
 import time
 import zipfile
@@ -249,6 +250,43 @@ def _remove(sid: str, action: str) -> dict[str, Any]:
     return {"ok": True, "removed": existed,
             "raw_text_retained": False, "pii_retained": False,
             "note": "原文与文件从未留存；此处清除的是短 TTL 的派生岗位信息。"}
+
+
+def save_polish_source(fields: dict[str, Any]) -> str:
+    """保存解析后的可润色结构化字段（仅粗粒度岗位字段，无原文 / 身份信息）。
+
+    润色请求带这个 session_id 时，服务端用这里的结构化字段做基准；
+    前端字段只在用户显式编辑时覆盖。TTL 与撤回 / 删除入口复用既有解析会话。
+    """
+    # 个人概述可能含姓名等身份词，按既定边界只留在浏览器；会话只存已过画像闸门的岗位字段。
+    clean = {
+        "target_role": str(fields.get("target_role") or "")[:80],
+        "experiences": [str(x)[:1200] for x in list(fields.get("experiences") or [])[:20]
+                        if str(x).strip()],
+        "skills": str(fields.get("skills") or "")[:1200],
+    }
+    sid = secrets.token_urlsafe(16)[:24]
+    with _LOCK:
+        _purge_expired()
+        _SESSIONS[sid] = {
+            "created": _now(),
+            "expires": time.time() + SESSION_TTL_S,
+            "kind": "polish_source",
+            "profile": clean,
+            "raw_text_retained": False,
+            "pii_retained": False,
+        }
+    return sid
+
+
+def get_polish_source(sid: str) -> dict[str, Any] | None:
+    """读取未过期的润色基准字段；不存在 / 类型不符时返回 None，不报错。"""
+    with _LOCK:
+        _purge_expired()
+        rec = _SESSIONS.get((sid or "")[:64])
+        if not rec or rec.get("kind") != "polish_source":
+            return None
+        return dict(rec.get("profile") or {})
 
 
 def status() -> dict[str, Any]:

@@ -106,7 +106,7 @@ def main():
     ok("answer 正确进状态", captured.get("answer") == "我的真实回答", str(captured.get("answer")))
     iv.structured_call = orig_sc
 
-    # 报告红线（P0-1）：原文零数字，模型编的指标 / 参数 / 专名一律剥掉。
+    # 报告红线（P0-1 修正）：原文零数字，只剥编造的数值 / 参数 / 专名，保留句子有用部分。
     hallucinated = {
         "advice": ["设计支持500+班级并发签到的RESTful接口，MySQL查询平均耗时<180ms（JMeter 300并发压测）"],
         "anchors": ["chunk_size=256, overlap=64，P95延迟<320ms，89.7%的top-3相关片段召回率"],
@@ -122,6 +122,14 @@ def main():
     check = report.get("fact_check") or {}
     ok("报告附 fact_check 拦截记录",
        check.get("mode") == "guarded" and len(check.get("blocked") or []) >= 2, str(check)[:200])
+    repaired_lines = (report.get("advice") or []) + (report.get("anchors") or [])
+    ok("局部修复保留句子骨架而不是整条丢弃",
+       any("并发签到" in x and "耗时" in x for x in repaired_lines) and
+       any("召回率" in x for x in repaired_lines) and
+       len(set(repaired_lines)) == len(repaired_lines), str(repaired_lines)[:240])
+    ok("fact_check 记录修复前后文本",
+       len(check.get("repaired") or []) >= 2 and
+       all(x.get("from") and x.get("to") for x in check["repaired"]), str(check)[:240])
 
     # 原文真有的数字照常保留，不误伤。
     real = {"advice": ["把500个班级并发签到的耗时优化到180ms以内"],

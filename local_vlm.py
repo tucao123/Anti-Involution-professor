@@ -320,7 +320,7 @@ def _rewrite_line(source: str, pattern: str = "") -> str:
 def build_layout_plan(polished: dict[str, Any]) -> dict[str, Any]:
     """代码按已对齐的润色结果生成 layout_plan_v1，schema / 闸门 / 归因都不用改。"""
     def item(text: str, ref: str) -> dict[str, Any]:
-        return {"text": str(text or "").strip()[:800], "source_ref": ref, "used_cards": []}
+        return {"text": str(text or "").strip()[:1200], "source_ref": ref, "used_cards": []}
 
     sections: list[dict[str, Any]] = []
     summary = str(polished.get("summary") or "").strip()
@@ -331,7 +331,7 @@ def build_layout_plan(polished: dict[str, Any]) -> dict[str, Any]:
     if experiences:
         sections.append({"key": "experiences", "mode": "bullets",
                          "items": [item(text, "experiences[%d]" % i)
-                                   for i, text in enumerate(experiences[:16]) if text]})
+                                   for i, text in enumerate(experiences[:20]) if text]})
     skills = str(polished.get("skills") or "").strip()
     if skills:
         sections.append({"key": "skills", "mode": "paragraph",
@@ -344,8 +344,8 @@ def assemble_polish(payload: dict[str, Any], summary: str, experiences: list[str
     """把逐条结果装回原 schema，复用同一套对齐 / 诊断 / 编排闸门。"""
     data = {
         "polished": {"summary": str(summary or "").strip()[:1200],
-                     "experiences": [str(x or "").strip()[:800]
-                                     for x in list(experiences or [])[:16]],
+                     "experiences": [str(x or "").strip()[:1200]
+                                     for x in list(experiences or [])[:20]],
                      "skills": str(skills or "").strip()[:1200]},
         "diagnostics": [],
         "note": "未改动你的事实与时间；只调整表达。",
@@ -705,8 +705,8 @@ def _align_polish(data: dict[str, Any], payload: dict[str, Any]) -> dict[str, An
     def text(value: Any, limit: int) -> str:
         return str(value or "").strip()[:limit]
 
-    sources = [text(item, 800) for item in list(payload.get("experiences") or [])[:16]]
-    outputs = [text(item, 800) for item in list(polished.get("experiences") or [])]
+    sources = [text(item, 1200) for item in list(payload.get("experiences") or [])[:20]]
+    outputs = [text(item, 1200) for item in list(polished.get("experiences") or [])]
 
     compressed: list[str] = []
 
@@ -736,7 +736,7 @@ def _align_polish(data: dict[str, Any], payload: dict[str, Any]) -> dict[str, An
     # 4B 模型偶尔忽略「模糊措辞必须诊断」：这里做确定性兜底，只补诊断不改事实。
     if not data.get("diagnostics"):
         blob = str(payload.get("summary") or "") + " " + " ".join(
-            str(x or "") for x in list(payload.get("experiences") or [])[:16])
+            str(x or "") for x in list(payload.get("experiences") or [])[:20])
         vague = next((w for w in ("做了一些", "整理了一下", "一些练习", "比较感兴趣",
                                   "参与过", "负责过") if w in blob), None)
         if vague:
@@ -772,7 +772,7 @@ def polish(payload: dict[str, Any]) -> dict[str, Any]:
         raise LocalVLMUnavailable("PAYLOAD_NOT_SERIALIZABLE") from None
 
     summary = str(payload.get("summary") or "").strip()[:1200]
-    sources = [str(x or "").strip()[:800] for x in list(payload.get("experiences") or [])[:16]]
+    sources = [str(x or "").strip()[:1200] for x in list(payload.get("experiences") or [])[:20]]
     skills = str(payload.get("skills") or "").strip()[:1200]
     items: list[tuple[str, str]] = []
     if summary:
