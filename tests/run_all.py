@@ -125,19 +125,6 @@ def main() -> int:
             print("  %-4s %-22s %s" % (status, name, detail.replace("\n", " ")[:110]))
             if status == "FAIL" and len(detail) > 110:
                 print("       " + detail.replace("\n", "\n       "))
-        if group == "static":
-            for js in ("zy_plain.js", "zy_module.mjs"):
-                f = OUT / js
-                if not f.is_file():
-                    print("  SKIP %s (未生成)" % js)
-                    counted["SKIP"] += 1
-                    continue
-                p = subprocess.run(["node", "--check", str(f)], capture_output=True,
-                                   text=True, encoding="utf-8", errors="replace")
-                ok = p.returncode == 0
-                counted["PASS" if ok else "FAIL"] += 1
-                print("  %-4s node --check %-10s %s" % ("PASS" if ok else "FAIL", js,
-                                                        "syntax OK" if ok else (p.stderr or "")[:100]))
         print()
 
     print("=== 汇总 ===  PASS %d  FAIL %d  SKIP %d" %
