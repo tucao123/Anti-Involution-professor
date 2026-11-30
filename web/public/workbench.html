@@ -1248,9 +1248,12 @@ let lastProfile=null;
 const AUTO={};
 function inNote(msg){$('#inNote').textContent=msg}
 function autoSet(sel,val,key){
-  const el=$(sel),v=String(val||'').trim();if(!el||!v)return false;
+  const el=$(sel),v=String(val||'').trim();if(!el)return false;
   const cur=el.value.trim();
   if(cur&&cur!==AUTO[key])return false;   // 用户手工改过的字段不覆盖
+  // 本次解析明确给空值：若当前值来自上次自动回填，清空它，避免旧简历的幻觉字段残留。
+  // 例：原文没有政治面貌，后端返回空；不清空就会一直显示上次模型编的「中共预备党员」。
+  if(!v){if(cur){el.value='';delete AUTO[key];return true}return false}
   el.value=v;AUTO[key]=v;return true;
 }
 function inferRole(text,profile){
