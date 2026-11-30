@@ -147,6 +147,19 @@ def main():
            doc_xml.count("Personal information") == 1 and
            not any("个人信息" in box for box in _textboxes) and
            '>个人信息<' in doc_xml and '>Personal information<' in doc_xml)
+        from PIL import Image as _Image
+        with ZipFile(custom) as archive:
+            header_png = next((archive.read(name) for name in archive.namelist()
+                               if name.startswith("word/media/") and
+                               name.endswith(".PNG")), None)
+        _image = _Image.open(io.BytesIO(header_png)).convert("RGBA")
+        line_rows = [y for y in range(160)
+                     if sum(1 for x in range(500, 2000, 10)
+                            if _image.getpixel((x, y))[3] > 200 and
+                            max(_image.getpixel((x, y))[:3]) < 80) > 100]
+        ok("个人信息横线已下移到黑块下方（与其它章节一致）",
+           bool(line_rows) and 125 <= min(line_rows) <= 145,
+           str((min(line_rows), max(line_rows)) if line_rows else None))
         split_project = docx_template._split_project(
             "员工答疑机器人 2026年 7月 - 2026年 8月 技术栈：Python + LlamaIndex")
         ok("项目起止时间不被当成项目名分隔符",

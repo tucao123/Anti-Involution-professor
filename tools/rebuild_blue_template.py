@@ -145,8 +145,14 @@ def flatten_personal_header(doc) -> None:
         for y in range(height):
             for x in range(width):
                 image.putpixel((x, y), (0, 0, 0, 0))
+        # 原横线在黑块内部，和下方章节「横线在黑块下方约 3.4pt」不一致；
+        # 背景图按 300dpi 绘制，整体下移 27px（约 6.5pt）后与随文表格对齐。
+        line_drop = 27
         draw = ImageDraw.Draw(image)
-        draw.rectangle((0, height - line_height, image.width - 1, height - 1),
+        draw.rectangle((0, height - line_height - 1, image.width - 1, height - 1),
+                       fill=(0, 0, 0, 0))
+        draw.rectangle((0, height - line_height + line_drop,
+                        image.width - 1, height - 1 + line_drop),
                        fill=(0, 0, 0, 255))
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
