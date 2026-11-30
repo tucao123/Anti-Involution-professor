@@ -40,6 +40,11 @@ _TIME_RANGE_PROJECT = re.compile(
 _PROJECT_TIME = re.compile(
     r"\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?"
     r"(?:\s*[-—~至到]?\s*(?:\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?|至今|今))?")
+# 时间连接符统一：原文可能写「2026年7月至今」「2026年10月 - 至今」
+# 「2023.09~2027.06」「2026年7月至2026年8月」，渲染一律输出「起点 - 终点」。
+_TIME_PARTS = re.compile(
+    r"^(?P<start>\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?)"
+    r"(?:\s*[-—~至到]?\s*(?P<end>\d{4}\s*(?:年|[./-])\s*\d{1,2}\s*月?|至今|今))?$")
 _BODY_MARKER = re.compile(r"(?:技术栈|项目简介|项目描述|核心职责|工作职责|岗位职责|职责)\s*[:：]")
 _ROLE_SUFFIX = re.compile(r"\s+(独立开发|负责人|核心成员|开发者|主导|参与)\s*$")
 
@@ -163,6 +168,20 @@ def _value(fields: dict[str, Any], key: str) -> str:
     return str(raw or "")
 
 
+def _normalize_project_time(raw: str) -> str:
+    """统一项目时间连接符：只规范化中间符号，日期写法保留原文。"""
+    text = re.sub(r"\s+", " ", raw).strip()
+    match = _TIME_PARTS.fullmatch(text)
+    if not match:
+        return text
+    start = re.sub(r"\s+", " ", match.group("start")).strip()
+    end = match.group("end")
+    if not end:
+        return start
+    end = "至今" if end == "今" else re.sub(r"\s+", " ", end).strip()
+    return start + " - " + end
+
+
 def split_project_parts(value: Any) -> tuple[str, str, str] | None:
     """把项目条目拆成「项目名 / 时间 / 正文」；时间可为空。"""
     text = str(value or "").strip()
@@ -171,7 +190,7 @@ def split_project_parts(value: Any) -> tuple[str, str, str] | None:
     time = ""
     found = _PROJECT_TIME.search(text)
     if found:
-        time = re.sub(r"\s+", " ", found.group()).strip()
+        time = _normalize_project_time(found.group())
         text = re.sub(r"\s+", " ", text[:found.start()] + " " + text[found.end():]).strip()
 
     name = body = ""

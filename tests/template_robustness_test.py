@@ -167,7 +167,7 @@ def main():
            and split_project[1].startswith("技术栈"), str(split_project))
         timed_cases = (
             ("AI 神态复原平台 · 合规人像神态动画系统 2026年7月\n至今 技术栈：FastAPI",
-             "AI 神态复原平台 · 合规人像神态动画系统", "2026年7月 至今", "技术栈：FastAPI"),
+             "AI 神态复原平台 · 合规人像神态动画系统", "2026年7月 - 至今", "技术栈：FastAPI"),
             ("问渠 — 1688 智能体\n独立开发 2026年10月 - 至今 技术栈：Python",
              "问渠 — 1688 智能体", "2026年10月 - 至今", "独立开发 技术栈：Python"),
         )
@@ -175,6 +175,16 @@ def main():
            all(docx_template.split_project_parts(text) == (name, time, body)
                for text, name, time, body in timed_cases),
            str([docx_template.split_project_parts(x[0]) for x in timed_cases]))
+        time_variants = (
+            "项目A 2026年7月至今 技术栈：Python",
+            "项目B 2026年7月至2026年8月 技术栈：Python",
+            "项目C 2023.09~2027.06 技术栈：Python",
+            "项目D 2026年7月—2026年8月 技术栈：Python",
+        )
+        ok("项目时间连接符统一为半角减号",
+           all(docx_template.split_project_parts(text)[1].count(" - ") == 1
+               for text in time_variants),
+           str([docx_template.split_project_parts(x)[1] for x in time_variants]))
         timed_export = docx_template.render(raw, {
             "target_role": "后端工程师", "projects": [timed_cases[0][0]]})
         timed_doc = Document(io.BytesIO(timed_export))
@@ -183,7 +193,7 @@ def main():
         body_para = next(p for p in timed_doc.paragraphs
                          if p.text.startswith("技术栈"))
         ok("项目时间在小标题行右对齐加粗，正文不再重复",
-           "2026年7月 至今" in title_para.text and "\t" in title_para.text and
+           "2026年7月 - 至今" in title_para.text and "\t" in title_para.text and
            all(r.bold for r in title_para.runs if r.text.strip()) and
            any(t.alignment == WD_TAB_ALIGNMENT.RIGHT
                for t in title_para.paragraph_format.tab_stops) and
