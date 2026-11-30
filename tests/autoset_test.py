@@ -1,7 +1,7 @@
 """验证前端 autoSet 回填契约：空值清除旧自动回填、用户手改值保护。
 
-原 bug：后端正确把原文没有的政治面貌锚定为空串，但 autoSet 遇到空值直接返回，
-上次解析幻觉填入的「中共预备党员」一直残留在输入框。
+原 bug：后端正确把原文没有的政治面貌 / 年龄锚定为空串，但 autoSet 遇到空值直接返回，
+上次解析幻觉填入的「中共预备党员」「22岁」一直残留在输入框。
 """
 from __future__ import annotations
 
@@ -45,8 +45,8 @@ def main() -> None:
     source = auto_set_source()
     harness = """
 const AUTO={};
-const FIELDS={rpPolitics:{value:''}};
-const $=sel=>sel==='#rpPolitics'?FIELDS.rpPolitics:null;
+const FIELDS={rpPolitics:{value:''},rpAge:{value:''}};
+const $=sel=>FIELDS[sel.slice(1)]||null;
 %s
 const results=[];
 results.push(autoSet('#rpPolitics','中共预备党员','rpPolitics'));  // 首次自动回填
@@ -57,10 +57,17 @@ results.push(autoSet('#rpPolitics','','rpPolitics'));              // 空值不�
 results.push(FIELDS.rpPolitics.value==='群众');
 results.push(autoSet('#rpPolitics','共青团员','rpPolitics'));      // 手改非空也不覆盖
 results.push(FIELDS.rpPolitics.value==='群众');
+results.push(autoSet('#rpAge','22岁','rpAge'));                    // 年龄同样走 autoSet
+results.push(autoSet('#rpAge','','rpAge'));                        // 重导入：原文没有年龄
+results.push(FIELDS.rpAge.value==='');                             // 应清空
+FIELDS.rpAge.value='24岁';                                        // 用户手改
+results.push(autoSet('#rpAge','','rpAge'));                        // 空值不应覆盖手改
+results.push(FIELDS.rpAge.value==='24岁');
 console.log(results.map(Boolean).join(','));
 """ % source
     result = run_node(harness)
-    ok("空值清除旧自动回填 + 手改值保护", result == "true,true,true,false,true,false,true", result)
+    ok("空值清除旧自动回填 + 手改值保护",
+       result == "true,true,true,false,true,false,true,true,true,true,false,true", result)
     print("=== autoset_test: %s ===" % ("FAIL" if FAILED else "PASS"))
     sys.exit(1 if FAILED else 0)
 

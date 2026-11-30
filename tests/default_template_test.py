@@ -230,6 +230,30 @@ def main():
        local_vlm.coerce_identity({"politics": "中共预备党员"})["politics"] == "中共预备党员" and
        local_vlm.coerce_identity({"politics": "大概率是党员吧"})["politics"] == "")
 
+    # 年龄同样是原文型事实：模型爱凭应届 / 出生年份猜，原文没写就必须留空。
+    with patch.object(local_vlm, "extract", return_value={
+            "name": "唐鸣雨", "age": "22岁", "contact": "19173330311"}), \
+            patch.object(local_vlm, "coerce_profile", return_value={
+                "project_context": [], "skill_areas": [], "certificates": [], "honors": []}):
+        no_age = extract_client.post("/api/local-vlm/extract", json={
+            "mode": "text",
+            "text": "姓名：唐鸣雨 手机号：19173330311 基本情况：男，2027届应届生"}).json()
+        with_age = extract_client.post("/api/local-vlm/extract", json={
+            "mode": "text",
+            "text": "姓名：唐鸣雨 基本情况：男，22岁，2027届应届生"}).json()
+        with_age_label = extract_client.post("/api/local-vlm/extract", json={
+            "mode": "text", "text": "姓名：唐鸣雨 年龄：24"}).json()
+    ok("原文未写年龄不回填", no_age["resume_identity"]["age"] == "",
+       str(no_age["resume_identity"]))
+    ok("原文明确的年龄照抄", with_age["resume_identity"]["age"] == "22岁",
+       str(with_age["resume_identity"]))
+    ok("原文年龄标签无单位时补齐岁", with_age_label["resume_identity"]["age"] == "24岁",
+       str(with_age_label["resume_identity"]))
+    ok("图片模式无原文时只接受数字年龄",
+       local_vlm.coerce_identity({"age": "22岁"})["age"] == "22岁" and
+       local_vlm.coerce_identity({"age": "刚毕业差不多二十二"})["age"] == "" and
+       local_vlm.coerce_identity({"age": "19173330311"})["age"] == "")
+
     # 前端：用户侧固定默认模板，管理后台只替换默认模板，话术提取需人工确认。
     ok("用户侧无模板下拉", 'id="rpTemplateHint"' in HTML and 'id="rpTemplate"' not in HTML)
     ok("导出固定 default 模板", "rpTemplate()" in HTML and "return RP.templates[0]||null" in HTML)

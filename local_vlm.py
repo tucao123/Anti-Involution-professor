@@ -911,13 +911,45 @@ def _grounded_politics(value: str, raw_text: str) -> str:
     return ""
 
 
+# 年龄同政治面貌：是原文型事实，不能凭出生年份 / 应届身份推算。
+# 只做代码侧原文锚定，不给抽取 prompt 继续加规则。
+_AGE_VALUE_RE = re.compile(r"(\d{1,3})\s*(周岁|岁)?")
+_AGE_IN_RAW_RE = re.compile(r"(\d{1,3})(周岁|岁)")
+_AGE_LABEL_RAW_RE = re.compile(r"(?:年龄|Age|age)\s*[:：]?\s*(\d{1,3})(周岁|岁)?")
+
+
+def _grounded_age(value: str, raw_text: str) -> str:
+    """有原文时完全以原文明确出现的年龄为准；图片模式无原文则只收窄到数字年龄格式。"""
+    if not value:
+        return ""
+    v = re.sub(r"^(?:年龄|Age|age)[:：]", "", re.sub(r"\s+", "", str(value)))
+    m = _AGE_VALUE_RE.search(v)
+    if not m:
+        return ""
+    num, unit = m.group(1), m.group(2) or ""
+    # 挡住把身份证 / 手机号片段当成年龄的情况
+    if not 10 <= int(num) <= 100:
+        return ""
+    if not raw_text:
+        return f"{num}{unit or '岁'}"
+    raw = re.sub(r"\s+", "", raw_text)
+    # 原文写了就以原文为准，不要求模型照抄（模型猜的数字可能和原文不同）
+    for hit in _AGE_IN_RAW_RE.finditer(raw):
+        if 10 <= int(hit.group(1)) <= 100:
+            return f"{hit.group(1)}{hit.group(2)}"
+    for hit in _AGE_LABEL_RAW_RE.finditer(raw):
+        if 10 <= int(hit.group(1)) <= 100:
+            return f"{hit.group(1)}{hit.group(2) or '岁'}"
+    return ""
+
+
 def coerce_identity(data: dict[str, Any], raw_text: str = "") -> dict[str, str]:
     """从本机解析结果里取出身份 / 自述字段，单独回填「简历润色」输入框。
 
     与 coerce_profile 严格隔离：这些字段不进画像、不进 RAG / 专家 / 向量库、
     不落盘、不进审计，仅作为本次内存响应回到用户自己的浏览器。长度按导出白名单收敛。
     contact 保留电话 / 邮箱原文兼容旧链路；phone / email 单独拆出供导出填空。
-    raw_text 非空时对政治面貌做原文锚定，挡掉模型凭空补填。
+    raw_text 非空时对政治面貌、年龄做原文锚定，挡掉模型凭空补填。
     """
     def clean(key: str, limit: int) -> str:
         value = str(data.get(key) or "").strip()
@@ -944,7 +976,7 @@ def coerce_identity(data: dict[str, Any], raw_text: str = "") -> dict[str, str]:
         "phone": phone,
         "email": email,
         "school": clean("school", 80),
-        "age": clean("age", 80),
+        "age": _grounded_age(clean("age", 80), raw_text),
         "politics": _grounded_politics(clean("politics", 80), raw_text),
         "summary": clean("summary", 1200),
     }
