@@ -147,6 +147,11 @@ check("$('#inParse').onclick" in html and "function applyParsedData" in html,
       "点「解析」触发本机模型解析并统一回填")
 check("autoParseText" not in html and "createWorker" not in html.split("管理员知识入库")[0],
       "用户侧已删除浏览器 OCR 与停手自动正则解析")
+check("const RP_MAX_VERSIONS=3" in html and "RP.versions.length>RP_MAX_VERSIONS" in html,
+      "版本快照最多保留最近 3 版")
+check("RP.versions.slice(-RP_MAX_VERSIONS)" in html and "versionBase" in html,
+      "本地持久化只写最近 3 版且回退编号连续")
+check("仅保留最近 '+RP_MAX_VERSIONS+' 版" in html, "快照上限在界面明示")
 mirror = (ROOT / "web" / "public" / "workbench.html").read_text(encoding="utf-8", errors="ignore")
 check(mirror == html, "两份工作台页面保持同步")
 

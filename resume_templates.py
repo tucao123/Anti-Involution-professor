@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""简历润色模板（管理员提供）：本地文本存储 + 占位符 / XSS 白名单校验。
+"""简历润色模板（管理员提供）：仅 DOCX，本地 DOCX 原件 + meta 存储。
 
-模板不是用户数据：只存管理员上传的 HTML + meta，与 .privacy/、.profiles/ 物理隔离。
-用户简历原文、PII、生成文件一律不进这里。
+模板不是用户数据：只存管理员上传的 DOCX + meta，与 .privacy/、.profiles/ 物理隔离。
+用户简历原文、PII、生成文件一律不进这里。模板只接受 DOCX，其他格式一律拒绝。
 """
 from __future__ import annotations
 
@@ -15,14 +15,12 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent / ".templates" / "resume"
 
-SLOTS = ("name", "target_role", "contact", "summary", "education",
-         "experiences", "skills", "projects", "certificates")
+SLOTS = ("name", "target_role", "contact", "email", "school", "age", "politics",
+         "summary", "education", "experiences", "skills", "projects", "certificates")
 
 _ID = re.compile(r"^[a-z0-9_-]{2,48}$")
-_TOKEN = re.compile(r"{{\s*([A-Za-z_][A-Za-z0-9_]*)\s*}}")
-_BAD_HTML = re.compile(r"<\s*script|<\s*iframe|<\s*object|<\s*embed|javascript:|\bon[a-z]+\s*=", re.I)
-_EXTERNAL = re.compile(r"(?:src|href)\s*=\s*[\"']?\s*(?:https?:)?//", re.I)
-_HTML_MAX = 20000
+_DOCX_MAX = 5 * 1024 * 1024
+_ZIP_MAGIC = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
 
 
 class TemplateRejected(ValueError):
@@ -40,46 +38,110 @@ def _path(template_id: str) -> Path:
     return ROOT / (value + ".json")
 
 
-def validate(meta: dict[str, Any], html: str) -> tuple[dict[str, Any], str]:
-    """校验元信息与模板源码；任何不合规都抛 TemplateRejected。"""
+def _docx_path(template_id: str) -> Path:
+    return _path(template_id).with_suffix(".docx")
+
+
+def _meta_base(meta: dict[str, Any]) -> dict[str, Any]:
     m = dict(meta or {})
     if not _ID.fullmatch(str(m.get("id") or "")):
         raise TemplateRejected("模板 id 不合法")
     name = str(m.get("name") or "").strip()
     if not 2 <= len(name) <= 60:
         raise TemplateRejected("模板名称需 2–60 字")
-    description = str(m.get("description") or "")[:200]
-    slots = m.get("slots") or []
-    if not isinstance(slots, list) or not slots or any(s not in SLOTS for s in slots):
-        raise TemplateRejected("slots 只能是允许的字段名，且不能为空")
-    source = str(html or "")
-    if not 40 <= len(source) <= _HTML_MAX:
-        raise TemplateRejected("模板 HTML 长度需在 40–%d 字之间" % _HTML_MAX)
-    if _BAD_HTML.search(source) or _EXTERNAL.search(source) or "url(" in source.lower():
-        raise TemplateRejected("模板禁止脚本、事件属性、外链资源与远程 CSS")
-    used = _TOKEN.findall(source)
-    if any(s not in SLOTS for s in used):
-        raise TemplateRejected("模板使用了未知占位符")
-    if "{{" in _TOKEN.sub("", source) or "}}" in _TOKEN.sub("", source):
-        raise TemplateRejected("模板存在未闭合或非法占位符")
-    clean = {
-        "id": m["id"], "name": name, "description": description,
-        "slots": list(dict.fromkeys(slots)), "enabled": bool(m.get("enabled", True)),
-    }
+    try:
+        rank = int(m.get("rank") or 0)
+        score = int(m.get("score") or 0)
+    except (TypeError, ValueError):
+        raise TemplateRejected("排名 / 推荐度必须是整数") from None
+    if not 0 <= rank <= 999 or not -99 <= score <= 999:
+        raise TemplateRejected("排名 / 推荐度超出允许范围")
+    return {"id": m["id"], "name": name,
+            "description": str(m.get("description") or "")[:200],
+            "category": str(m.get("category") or "自定义").strip()[:24] or "自定义",
+            "rank": rank, "score": score,
+            "enabled": bool(m.get("enabled", True))}
+
+
+# 模板标题自带的英文副标题属于版式骨架，不是用户样例事实。
+TITLE_ENGLISH = ("PERSONAL RESUME", "Educational background", "Project experience",
+                 "Campus experience", "Certificate", "Self-evaluation")
+
+
+def residual_facts(raw: bytes) -> list[str]:
+    """默认模板不得残留样例事实：剔除 {{slot}} 与标题英文后不得含手机 / 邮箱 / 长数字 / 英文专名。"""
+    import io
+    import docx_template
+    try:
+        from docx import Document
+        doc = Document(io.BytesIO(raw))
+    except Exception:
+        return ["DOCX 无法解析"]
+    fact = re.compile(r"1[3-9]\d{9}|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|\d{4,}|[A-Za-z]{2,}")
+    bad: list[str] = []
+    for paragraph in docx_template._paragraphs(doc):
+        visible = re.sub(r"\{\{\s*[A-Za-z_]+\s*\}\}", "", paragraph.text).strip()
+        for label in TITLE_ENGLISH:
+            visible = visible.replace(label, "")
+        if visible and fact.search(visible):
+            bad.append(visible[:60])
+    return bad
+
+
+def validate_docx(meta: dict[str, Any], raw: bytes) -> tuple[dict[str, Any], bytes]:
+    """管理员上传的 DOCX：校验文件头 / 大小 / 占位符 / 事实残留，自动推导 slots。"""
+    import docx_template
+    clean = _meta_base(meta)
+    if not isinstance(raw, (bytes, bytearray)) or bytes(raw[:4]) not in _ZIP_MAGIC:
+        raise TemplateRejected("仅接受 DOCX 文件（文件头不符）")
+    if len(raw) > _DOCX_MAX:
+        raise TemplateRejected("DOCX 模板不能超过 5 MiB")
+    source = bytes(raw)
+    if not docx_template.available():
+        raise TemplateRejected("服务端 DOCX 组件未安装，无法接收模板")
+    try:
+        slots = docx_template.scan(source)
+    except docx_template.DocxUnavailable:
+        raise TemplateRejected("DOCX 文件无法解析") from None
+    if not slots:
+        raise TemplateRejected("模板至少需要一个 {{slot}} 占位符")
+    unknown = [s for s in slots if s not in SLOTS]
+    if unknown:
+        raise TemplateRejected("模板使用了未知占位符：" + ", ".join(unknown[:5]))
+    if docx_template.has_external_refs(source):
+        raise TemplateRejected("模板禁止外链资源")
+    leftover = residual_facts(source)
+    if leftover:
+        raise TemplateRejected("模板残留样例事实：" + " / ".join(leftover[:3]))
+    clean["format"] = "docx"
+    clean["slots"] = slots
     return clean, source
 
 
-def save(meta: dict[str, Any], html: str) -> dict[str, Any]:
-    clean, source = validate(meta, html)
+def save_docx(meta: dict[str, Any], raw: bytes) -> dict[str, Any]:
+    clean, source = validate_docx(meta, raw)
     ROOT.mkdir(parents=True, exist_ok=True)
     old = read(clean["id"])
     now = _now()
     clean["created_at"] = (old or {}).get("meta", {}).get("created_at") or now
     clean["updated_at"] = now
-    target = _path(clean["id"])
-    target.write_text(json.dumps({"meta": clean, "html": source}, ensure_ascii=False, indent=2),
-                      encoding="utf-8")
+    _path(clean["id"]).write_text(json.dumps({"meta": clean}, ensure_ascii=False, indent=2),
+                                  encoding="utf-8")
+    _docx_path(clean["id"]).write_bytes(source)
     return clean
+
+
+def read_docx(template_id: str) -> bytes | None:
+    try:
+        data = _docx_path(template_id).read_bytes()
+        return data if data[:4] in _ZIP_MAGIC else None
+    except (OSError, TemplateRejected):
+        return None
+
+
+def status() -> dict[str, Any]:
+    import docx_template
+    return {"enabled": docx_template.available(), "count": len(list_all()), "dir": str(ROOT)}
 
 
 def read(template_id: str) -> dict[str, Any] | None:
@@ -95,6 +157,9 @@ def delete(template_id: str) -> bool:
     if not target.is_file():
         return False
     target.unlink()
+    original = _docx_path(template_id)
+    if original.is_file():
+        original.unlink()
     return True
 
 
@@ -122,12 +187,9 @@ def list_all() -> list[dict[str, Any]]:
 
 
 def list_enabled() -> list[dict[str, Any]]:
-    """用户侧：只返回启用模板，带 html 供浏览器本地填充。"""
+    """用户侧只读：只返回启用模板元信息；DOCX 原件不下发，浏览器不接触模板内容。"""
     out = []
     for meta in list_all():
-        if not meta.get("enabled"):
-            continue
-        rec = read(meta["id"])
-        if rec:
-            out.append({"meta": meta, "html": str(rec.get("html") or "")})
+        if meta.get("enabled"):
+            out.append({"meta": meta})
     return out

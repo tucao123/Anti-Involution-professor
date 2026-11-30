@@ -3,19 +3,41 @@
 给「急着面试却不知道投哪儿」的应届生，一份**能照着做决定的证据清单**。
 主入口是 **决策工作台**（`http://127.0.0.1:8848/workbench.html`），左侧 4 步主流程（简历润色 → 洞察对齐 → 定向学习 → 模拟面试），
 AI 辅导改为右下角常驻按钮召唤的功能侧栏、任何视图都能随时对话；隐私合规并入个人中心的「用户须知」。
-输入解析已并入「洞察对齐」，解析结果自动带入洞察与面试字段；视觉沿用 HOMETRY 极简等距风不变。
+输入解析已前移到「简历润色」，解析结果自动带入洞察与面试字段；视觉沿用 HOMETRY 极简等距风不变。
 前端洞察统一以**国内样本**口径呈现，已移除原「样本口径」字段与冗长免责文字，只保留必要讲解。
 
-> **前端模块归属（最新）**：左侧主步骤为 ①简历润色 ②洞察对齐（含输入解析）③定向学习 ④模拟面试；
+> **前端模块归属（最新）**：左侧主步骤为 ①简历润色（含输入解析）②洞察对齐（沿用共享字段）③定向学习 ④模拟面试；
 > AI 辅导是常驻侧栏（右下按钮召唤，不占主视图）；隐私合规并入个人中心「用户须知」；
 > 投递看板 / 说明 / 个人中心 / 管理后台为辅助入口。
-> **简历润色是独立视图**：手写或导入旧简历 → 选管理员模板 → 本地模型产出润色文本与诊断清单 →
-> 勾选表达层问题只改这几条 → 逐版快照可回退 → 浏览器本地导出 PDF / DOCX。
+> **简历润色是独立视图**：全站只有一个解析入口（润色页 `parse-drop`），解析一次字段同时回填润色与洞察页；
+> 排版固定为唯一默认 DOCX 模板（`blue_photo_free`：以格式规范的简历样例为骨架，保留中英文标题 / 章节黑块 / 制表位 / 灰色照片位，去光样例事实后改槽位，A4 版式恒定），用户不再选模板 →
+> 本地模型产出润色文本与诊断清单 → 勾选表达层问题只改这几条 → 最近 3 版快照可回退 →
+> `/api/resume-export` 在服务端内存填充 DOCX 后下载：多条项目 / 经历 / 证书各自独立成段并继承原样式，
+> 教育按「时间 / 学校 / 专业」制表位对齐、排名 / 主修课程分行，技能 / 荣誉逐条、简介逐句各占一段
+> （导出边界按原文确定性拆分，复用同一列表展开，不改字不编造），没有内容的章节自动隐藏，
+> 换任何结构简历 A4 版式恒定；打印版 PDF 在浏览器生成；导出统一命名为「用户名简历.docx」。
+> **单位名全链路保留原文真名**（删去了早期「解析脱敏 → 浏览器导出还原」的多环节链路）：
+> 画像 / 润色 / 导出三处一致，不存在「一处真名一处某单位」；隐私边界靠不落盘 / 不外发 / `no-store` 保证。
+> 解析与润色都不概括原文：项目上下文最多 16 条 × 600 字；润色允许表达变短，但原文的事实令牌
+> （数字 / 技术名词 / 引号专名）缺一项就回退到已脱敏原文，模型漏报项目条数会明示提醒补填。
+> **姓名 / 联系方式（电话与邮箱用「 / 」拼接）/ 个人简介 / 教育详情由本机解析单独抽取**（响应
+> `resume_identity` / `resume_education`），只回填润色页输入框；教育详情含学校 / 专业 / 时间 / 排名 / 课程，
+> 不进画像 `job_profile`、不进 RAG / 专家 / 向量库、不落盘不外发；工作 / 实习 / 职务经历
+> 与具体项目由 `work_context` / `project_context` 分别回填，互不重复；原文里没有的字段留空由用户手填，模型不编造。
 > 姓名 / 电话 / 邮箱先在浏览器替换成占位符才提交，`/api/resume-polish` 只调本机 Ollama（127.0.0.1），
-> 请求与输出双向过 `privacy.scan_pii`；服务端不接收、不保存简历原文与生成文件。
+> 请求与输出双向过 `privacy.scan_pii`；旧简历**原文**不出机、不落盘。导出那一刻结构化字段短暂进服务端内存，
+> 填完即释放：不写任何用户文件、审计只记模板 id 与动作、响应 `no-store`、不发往任何第三方。
 > 诊断里的 `capability_gap`（能力缺口，不可勾选改写）一键接力到洞察对齐；表达层问题留在润色视图内。
-> 模板由管理员在管理后台新增 / 编辑 / 启停 / 删除，存 `.templates/resume/`（gitignore），只收 HTML + CSS 片段与固定占位符，
-> 服务端校验禁脚本 / 事件属性 / 外链资源 / 未知占位符；用户侧 `/api/resume-templates` 只返回启用模板。
+> 默认模板存 `.templates/resume/`（gitignore），管理员上传即替换（id 固定为 `default`）；
+> 服务端校验文件头、自动扫描 `{{占位符}}` 推导 slots、禁外链资源、拒绝残留样例事实；
+> 用户侧 `/api/resume-templates` 只返回这一条模板元信息，不需要选择。
+> 换简历鲁棒性由 `tests/template_robustness_test.py` 守住：3 份结构各异简历导出后页高 / 空段 / 章节顺序完全一致。
+> **只润色不编造**：管理员在管理后台维护 `表达范式卡片`（无实体、无数字的句式骨架，四类，按 tags 匹配 top-K），
+> 也可点「从默认模板提取话术」把原始简历的职责段抽象成骨架，候选需逐条确认后才入库（不切片整段简历、不接向量库）；
+> 润色时只作为句式示范注入本机模型；输出再过 `privacy.scan_pii` 与事实串味闸门——输入没有的数字 / 年份 / 英文专名
+> 一律整批拒绝、降级为「仅诊断 + 原文回退」，不写版本快照，提示词也禁止把「参与 / 了解 / 协助」升级成「主导 / 精通 / 负责」。
+> 事实闸门分级：小写普通英文改写词不再误拦，凭空大写专名 / 数字仍严拦；范式匹配同时看经历 / 岗位 / 技能，
+> 每次注入 2–3 张卡（上限 2400 字符）；导出上限对齐润色（800 字 / 16 条），PDF 按钮明示「打印版为简版，模板仅对 DOCX 生效」。
 > **定向学习不靠用户自己猜**：要补的技能由「洞察对齐」结果自动带入——优先取 JD 与经历对比得出的
 > `to_add` 缺口，无个人 JD 时用国内样本「低自动化可行性 × 高需求」技能作方向性参考；技术栈方向可手动补充。
 > 定向学习只输出一张**岗位学习路径图**：按岗位匹配给出 2–8 个技术栈的学习顺序（先基础、后应用），
@@ -27,16 +49,38 @@ AI 辅导改为右下角常驻按钮召唤的功能侧栏、任何视图都能�
 > **跨会话画像**：登录用户的目标岗位、技能基线、面试掌握度写入本机服务端文件（`.profiles/`，
 > 按身份 hash 隔离、只存摘要、无简历/JD/回答原文、可清除）；洞察 / 答题反馈 / 面试报告仍回流画像，
 > 但学习路径不再读写画像。学习方向勾选只存本机 localStorage（技术文档 5.2）。
-> **输入自动流转**：在洞察页粘贴文本，或把简历 图片 / PDF / DOCX 拖到「解析」按钮上（也可点击选文件），
+> **输入自动流转**：在简历润色页粘贴文本，或把简历 图片 / PDF / DOCX 拖到「解析」按钮上（也可点击选文件），
 > 由**本机 Qwen3-VL 视觉模型**抽取求职意向、薪资意向、专业、学历、证书、荣誉、技能方向（含具体技术栈）与项目/实习经历；
-> 解析字段作为方向约束进入 RAG 检索与专家解读。用户手工改过的字段不会被覆盖；姓名、手机、邮箱、证件、
+> 解析字段先回填润色页，再作为共享字段进入洞察对齐；手写改过的字段不会被覆盖。姓名、手机、邮箱、证件、
 > 住址、性别等身份信息不读取、不留存、不写入向量库。
 > **材料检索 / 入库只给管理员**：从右上角个人菜单进入「管理后台」，在该页完成向量库检索、知识入库与按 id 删除；用户侧不暴露该入口。
 > 全部功能复用既有 BFF 端点：洞察走 `/api/market` + `/api/jtbd/*` + `/api/llm`（行业专家 agent 解读），
 > 输入解析走 `/api/local-vlm/extract`（本机视觉模型，图片不出机），专家上下文走 `/api/insight/context` 与
 > `/api/expert/context`（岗位材料 + 面试话术双索引），学习方向可勾选（仅本机）。
-> 简历润色走 `/api/resume-polish`（本机模型）、`/api/resume-templates`（只读模板）与管理端
-> `/api/admin/resume-templates{,/delete,/toggle}`（管理员写）。
+> 简历润色走 `/api/resume-polish`（本机模型 + 范式卡片 + 事实串味闸门）、`/api/resume-export`（服务端内存填充 DOCX）、
+> `/api/resume-templates`（只读模板元信息）与管理端
+> **深度编排（默认开启，无开关）**：`layout_plan_v1` 由服务端在事实闸门后按 `polished` 确定性生成，
+> 经 `layout_plan.py` 四层闸门（结构 / 事实覆盖 / 强度 / 话术隔离）校验后按计划拆段；任一环节不通过自动回退确定性拆段。
+> 不再依赖模型稳定输出长 JSON：逐条短 prompt 改写（概述 / 每条经历 / 技能各一次极简调用，只给一句话 + `{"text":...}` 契约，
+> 代码组装回 JSON）根治长 prompt 下照抄原文；线上模式走同一逐条策略，成本更低更可控。
+> 话术卡区分**召回**（`recalled_cards`，仅作 few-shot 示范）与**采纳**（`applied_cards` / `phrases_used`），
+> `applied_by` 标 `agent` / `inferred`（agent 未声明时服务端按句式相似度事后归因），不再拿召回冒充采纳。
+> 计划只存浏览器内存、不落 localStorage，导出随请求带出但服务端一律重验。
+> **模板与技能闸门**：默认 DOCX 顶部为普通段落 + 制表位（非表格），右上固定 3.5×4.9cm 毕业照框；
+> 技能中的 `...` / 无 / 暂无 / 未填写 / 纯标点一律清空；技能为空时只从用户自己的经历 / 项目 / 简介原文
+> 确定性回填明确出现的技术名词（不读岗位 JD、不推断），仍为空则隐藏「专业技能」整节。
+> **技能只要重点且占一行**：剔除解析产生的泛化大类（如「SQL 与数据库」「机器学习 / 深度学习」），
+> 只留具体技术名词并限量 8 个；导出时技能以顿号连接为一段，不再逐条拆段。解析返回的 `resume_skills`
+> 供润色页技能框一行回填，画像 `skill_areas` 仍保留大类用于洞察对齐。
+> **模型双模式（顶部滑动开关，默认本机）**：润色页最上方一个滑动框，左=本机、右=线上（变色提示）；
+> 线上失败**自动降级本机**、无需勾选。过渡阶段线上模式先用项目方服务端 qwen（你无需自带 API），
+> 正式部署把 `resume_llm.OWNER_API_ENABLED` 改为 `False` 后严格要求个人中心自带 API，未配置明确报错、不静默切线上。
+> `llm_status.api.credential` 如实标注 `owner` / `user`。`resume_llm.py` 只负责产出 JSON：
+> 线上出网前去标识化（手机号 / 邮箱 / 证件 + 单位 / 学校名占位），回包后在服务端原地回填真名；
+> 两种模式共用同一套逐条短 prompt 策略、schema、coerce、事实闸门与 DOCX 渲染。
+> 响应标记 `model_mode` / `fallback_reason`；`/api/resume/model-status` 提供就绪状态。
+> 导出前字段补齐闸门会清洗所有槽位的 `... / 无 / 纯标点`，内容全空时阻断导出。
+> `/api/admin/resume-templates{,/upload,/delete,/toggle}`、`/api/admin/phrase-cards{,/toggle,/delete}`（管理员写）。
 > **模拟面试深化接入向量库**：开局走 `/api/hybrid/search`（稠密路 Qdrant、本地降级）取脱敏岗位片段，
 > 素材参与三环节——`interview_question` 动态出题、`answer_feedback` 逐题反馈、`report` 最终报告；
 > LLM 不可用时回退固定四阶段题，仍展示素材。只传向量库 D 级脱敏片段 + 岗位/阶段元数据，
@@ -70,15 +114,26 @@ AI 辅导改为右下角常驻按钮召唤的功能侧栏、任何视图都能�
 
 ## 快速启动与配置须知
 
-### 1. 环境与一行启动
+### 1. 环境与启动
 
 - Python 3.10+；核心依赖仅 4 个：`fastapi / uvicorn / pydantic / cryptography`（见 `requirements.txt`）。
-- Windows 双击 `start.bat`（自动检查并安装依赖），或在项目根目录执行：
+
+**Windows 推荐：双击 `start.bat`（一键启动）**。脚本会检查并安装依赖，并在 11434 端口未监听时自动拉起项目内置的便携版 Ollama（模型目录 `.ollama-models/`），再启动 BFF。无需系统安装 Ollama、无需管理员权限。
+
+**手动启动（两个终端，非 Windows 或调试用）**：
 
 ```bash
+# 终端 1：本地视觉模型（简历解析 / 本机润色必需）
+OLLAMA_MODELS=<项目根目录>/.ollama-models OLLAMA_HOST=127.0.0.1:11434 .ollama-runtime/ollama.exe serve
+
+# 终端 2：BFF 服务
 python -m pip install -r requirements.txt
 python server.py
 ```
+
+> **重启电脑后本机模型不会自启**：必须先执行终端 1（或双击 `start.bat`），否则简历解析会报 `UNREACHABLE`、润色自动降级线上。
+> 内置程序在 `.ollama-runtime/`（`ollama.exe` + CUDA 库），模型在 `.ollama-models/`（`qwen3-vl:4b-instruct`，约 3.2G），两者均已 gitignore、不随仓库分发。
+> 自检：`curl http://127.0.0.1:11434/api/tags` 应列出 `qwen3-vl:4b-instruct`；`/api/local-vlm/status` 返回 `ready:true`。
 
 - 访问 **<http://127.0.0.1:8848/workbench.html>** 进入唯一前端「决策工作台」；根路径 `/` 也指向它。
 - 端口 / 地址：`python server.py --port 8849` 改端口；容器内 `--host 0.0.0.0 --port 8848`。
@@ -92,7 +147,7 @@ python server.py
 
 | 配置 | 用途 | 默认值 / 说明 |
 |---|---|---|
-| **本地视觉模型（解析必需）** | 简历截图 / PDF / DOCX 在本机识别岗位字段；图片与原文不出本机 | Windows 用 `start.bat` 会自动拉起项目内置 Ollama（模型目录 `.ollama-models`）；手动启动需在 11434 端口运行 Ollama 并备好 `qwen3-vl:4b-instruct`。`LOCAL_VLM_*` 见 `.env.example`；服务未启动时解析会报错，可直接手写下方字段 |
+| **本地视觉模型（解析必需）** | 简历截图 / PDF / DOCX 在本机识别岗位字段；图片与原文不出本机 | Windows 双击 `start.bat` 会自动拉起项目内置 Ollama；重启电脑后手动启动见上方「环境与启动」。端点固定 127.0.0.1:11434、模型 `qwen3-vl:4b-instruct`（内置于 `.ollama-models/`，无需系统安装）。`LOCAL_VLM_*` 见 `.env.example`；服务未启动时解析报错、本机润色降级线上，也可直接手写字段 |
 | **用户自带 LLM（专家 agent）** | 洞察 / 辅导 / 面试的云端解读，按登录身份隔离 | 个人中心选厂商、端点、模型、API key；key 经 AES-256-GCM 加密写入 `.privacy/user_llm.json`（gitignored），页面看不到完整密钥 |
 | 服务端兜底 LLM | 未自带 key 时的可选后端 | 复制 `.env.example` → `.env`，填 `QWEN_API_KEY` 并设 `LLM_ENABLED=true`（默认 false）；也可 `--env-file` 指定 |
 | 向量库 Qdrant Cloud | 只放 D 级公开岗位样本 / 脱敏技能标签 | `QDRANT_*`；云端写入需 `QDRANT_ALLOW_WRITE=true` **且** `.privacy/approvals/Q18.json` 回执双闸门；只读探测始终允许 |
@@ -164,7 +219,7 @@ python server.py
 - **结构化输出**：统一用 LangChain `with_structured_output(schema, method="json_schema")`，由服务端按 Pydantic schema 强制约束；已实测 qwen-plus dashscope compatible-mode 支持 strict JSON Schema（多字段不丢失、不臆造），不再手写 `response_format` 或自己兜底解析字段。
 - **降级红线**：缺 `langchain/langgraph`、端点不支持 structured output、网络失败或解析异常 → 自动回落 `llm.generate` 固定链路。**任何降级都不放宽 PII / C 级原文 / 审计 / Pydantic 校验**。
 - **开关**：`.env` 的 `AGENT_FRAMEWORK=langgraph`（默认）或 `legacy`；运行态查 `/api/agents/status`。
-- **验收**：`python tests/zy_agent_graph_test.py`（57 项图单测，含技术栈顺序 / step 并行分组 / 固定链接 / 文本脱敏 / 无材料标注的质量断言）、`python tests/learning_links_test.py`（9 项字典单测）、`python tests/zy_agent_http.py`（32 项 HTTP 端到端）、`python tests/resume_polish_test.py`（31 项：模板白名单 / 管理员鉴权 / PII 双向闸门 / 本地链路 / 诊断结构）、`python tests/check_html_sync.py`（两份 HTML 一致性）；已加入 `tests/run_all.py`。
+- **验收**：`python tests/zy_agent_graph_test.py`（57 项图单测，含技术栈顺序 / step 并行分组 / 固定链接 / 文本脱敏 / 无材料标注的质量断言）、`python tests/learning_links_test.py`（9 项字典单测）、`python tests/zy_agent_http.py`（32 项 HTTP 端到端）、`python tests/resume_polish_test.py`（31 项：模板白名单 / 管理员鉴权 / PII 双向闸门 / 本地链路 / 诊断结构）、`python tests/resume_export_test.py`（36 项：DOCX 跨 run / 表格 / 页眉页脚替换、上传鉴权与文件头、导出 no-store / 审计 / 不落盘、字段白名单限长、单解析入口）、`python tests/check_html_sync.py`（两份 HTML 一致性）；已加入 `tests/run_all.py`。
 
 ## Phase 2 组件
 
@@ -349,16 +404,17 @@ Phase 2 新增 `zy_phase2_test.py`（单元）与 `zy_phase2_http.py`（HTTP）�
 ## 目录
 
 ```
-workbench.html        主入口「决策工作台」（洞察对齐 → 定向学习 → 模拟面试，解析框三合一按钮）
-workbench.html        唯一前端页面（决策工作台，零构建）
+workbench.html        唯一前端页面（决策工作台：简历润色 → 洞察对齐 → 定向学习 → 模拟面试，解析入口在润色页）
 demo-config.js        演示集展示口径（时间戳 / 来源标签），外置可改
 server.py             FastAPI BFF 组装：app / 中间件（鉴权闸门 + body 限额）/ 异常兜底 / 静态页 / 启动
-routers/              按域拆分的 API 路由（8 域：auth/jtbd/privacy/resume/vector/knowledge/expert/ops）
+routers/              按域拆分的 API 路由（含 auth/jtbd/privacy/resume/vector/knowledge/expert/ops/resume_templates/phrase_cards）
   common.py           共享层：请求模型 / 共享 helper / 业务模块导入（各域 from common 复用）
   <域>.py             各域 APIRouter；@app 路由在拆分后统一为 @router，路径与鉴权完全不变
 secure_config.py      统一安全配置（凭据仅在内存，视图不泄露值）
-local_vlm.py          本机 Qwen3-VL 视觉模型解析（双接口 ollama/openai，图片不出机）
+local_vlm.py          本机 Qwen3-VL 视觉模型解析与润色（双接口 ollama/openai，图片不出机）
                       + coerce_profile 字段白名单闸门（VLM 输出收敛为岗位字段）
+phrase_cards.py       表达范式卡片库：内置骨架 / 入库闸门 / tags 匹配 / 不进 rag_store
+resume_templates.py   DOCX-only 模板存储；docx_template.py 负责跨 run 占位符替换
 llm.py                用户自带 LLM + 云端专家 agent prompt / 结构化输出契约 / 外发前置拦截
 user_llm.py           用户自带 LLM 配置：厂商预设 / AES 加密存储 / 端点闸门
 local_accounts.py     本机账号存储（PBKDF2 + AES-256-GCM）

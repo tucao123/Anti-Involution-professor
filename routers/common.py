@@ -71,6 +71,10 @@ class LocalVLMExtractRequest(BaseModel):
     所有字段语义抽取都由本机模型完成，后端不做正则字段抽取、不落盘。"""
     model_config = ConfigDict(extra="forbid")
     mode: Literal["image", "text", "file"]
+    # 模型模式：缺省 local 保持旧调用兼容；api 为用户个人中心自带 API（需逐次同意）。
+    model_mode: Literal["api", "local"] | None = None
+    outbound_consent: bool = False   # 线上模式逐次外发同意，不落 localStorage
+    auto_fallback: bool = False      # 只有显式勾选才允许 API 失败自动切本机
     # 图片 / PDF / DOCX 三种二进制输入统一上限：10 MiB 文件 base64 后约 13.3 MiB，留足余量。
     image_base64: str | None = Field(default=None, max_length=14 * 1024 * 1024)
     image_mime: Literal["image/jpeg", "image/png", "image/webp", "image/bmp"] = "image/jpeg"

@@ -139,6 +139,8 @@ RESUME_UPLOAD_MAX_BODY = 4 * 1024 * 1024  # 仅 /api/resume/parse 放行 multipa
 
 LOCAL_VLM_MAX_BODY = 15 * 1024 * 1024     # 本地 VLM 图片/PDF/DOCX base64（原文件 ≤ 10 MiB，编码后留余量）
 
+TEMPLATE_UPLOAD_MAX_BODY = 6 * 1024 * 1024  # 管理员上传 DOCX 模板（原件 ≤ 5 MiB + multipart 开销）
+
 SCHEMAS = llm.SCHEMAS
 
 Text = Annotated[str, Field(min_length=2, max_length=400)]
@@ -166,9 +168,10 @@ def _metrics():
 from routers import auth as _r_auth, jtbd as _r_jtbd, privacy as _r_privacy, resume as _r_resume
 from routers import vector as _r_vector, knowledge as _r_knowledge, expert as _r_expert, ops as _r_ops
 from routers import resume_templates as _r_resume_templates
+from routers import phrase_cards as _r_phrase_cards
 
 for _r in (_r_auth, _r_jtbd, _r_privacy, _r_resume, _r_vector, _r_knowledge, _r_expert, _r_ops,
-           _r_resume_templates):
+           _r_resume_templates, _r_phrase_cards):
     app.include_router(_r.router)
 
 
@@ -211,7 +214,7 @@ _WRITE_PERSONAL = [
     "/api/hybrid/search", "/api/hybrid/compare",
     "/api/vector/search",
     "/api/resume/parse", "/api/resume/parse-text", "/api/resume/withdraw", "/api/resume/delete",
-    "/api/resume-polish",
+    "/api/resume-polish", "/api/resume-export",
     "/api/me/llm/save", "/api/me/llm/delete", "/api/me/llm/test",
     "/api/privacy/store", "/api/privacy/delete",
 ]
@@ -220,8 +223,9 @@ _WRITE_ADMIN = [
     "/api/admin/knowledge/ingest", "/api/admin/knowledge/delete",
     "/api/vector/ingest", "/api/vector/delete", "/api/vector/clear-local",
     "/api/vector/guard/check",
-    "/api/admin/resume-templates", "/api/admin/resume-templates/delete",
-    "/api/admin/resume-templates/toggle",
+    "/api/admin/resume-templates/upload",
+    "/api/admin/resume-templates/delete", "/api/admin/resume-templates/toggle",
+    "/api/admin/phrase-cards", "/api/admin/phrase-cards/toggle", "/api/admin/phrase-cards/delete",
 ]
 
 _ROLE_FOR_WRITE: dict[tuple[str, str], str | None] = {
@@ -261,6 +265,7 @@ async def guard(request: Request, call_next):
         # 文件上传端点单独放宽；其余 POST 仍按研究文本上限收紧
         limit = (RESUME_UPLOAD_MAX_BODY if request.url.path == "/api/resume/parse"
                  else LOCAL_VLM_MAX_BODY if request.url.path == "/api/local-vlm/extract"
+                 else TEMPLATE_UPLOAD_MAX_BODY if request.url.path == "/api/admin/resume-templates/upload"
                  else MAX_BODY)
         try:
             length = int(request.headers.get("content-length") or 0)
@@ -286,8 +291,16 @@ async def guard(request: Request, call_next):
     return response
 
 @app.exception_handler(RequestValidationError)
-async def bad_request(_request: Request, _exc: RequestValidationError):
-    return fail(400, "BAD_REQUEST")
+async def bad_request(_request: Request, exc: RequestValidationError):
+    # 只回显字段名与规则，不回显输入值；避免用户只看到裸 BAD_REQUEST 无从排查。
+    hints = {"too_long": "超出数量或长度上限", "too_short": "内容过短",
+             "string_too_long": "文字过长", "missing": "缺少必填项",
+             "extra_forbidden": "含不支持的字段"}
+    parts = []
+    for err in exc.errors()[:2]:
+        field = ".".join(str(x) for x in err.get("loc", ())[1:]) or "请求"
+        parts.append(field + "：" + hints.get(str(err.get("type") or ""), "格式不正确"))
+    return fail(400, "BAD_REQUEST", "；".join(parts)[:120])
 
 @app.exception_handler(auth.AuthError)
 async def auth_error(_request: Request, exc: auth.AuthError):
@@ -326,12 +339,6 @@ def workbench():
 def login_page():
     return FileResponse(ROOT / "login.html", media_type="text/html; charset=utf-8")
 
-@app.get("/vendor/html-docx.js", include_in_schema=False)
-def docx_vendor_js():
-    """DOCX 导出库（纯静态资源，与用户数据无关）。"""
-    return FileResponse(ROOT / "vendor" / "html-docx.js",
-                        media_type="application/javascript; charset=utf-8")
-
 def main():
     ap = argparse.ArgumentParser(description="职引者 ZHIYIN · FastAPI BFF (Phase 2)")
     ap.add_argument("--port", type=int, default=8848)
@@ -365,7 +372,8 @@ def main():
           rag_store.DEFAULT_RETENTION)
     print("采集状态   : 自动爬取 / 自动截图执行体已移除 · 系统不访问任何第三方页面")
     print("出境防护   : /api/vector/guard · 目标/集合/分级/字段/PII/体积锁定 · 凭据与原文不回显")
-    print("简历模板   : /api/resume-templates · 管理员提供 HTML 模板 · 用户原文与 PII 零落盘")
+    print("简历润色   : /api/resume-templates · 管理员上传 DOCX · /api/admin/phrase-cards 句式骨架")
+    print("            /api/resume-polish 事实串味闸门 · /api/resume-export 内存填充导出 · 原文零落盘")
     # 持久密钥缺失会静默导致「重启后账号不可读 / PII 密文不可解」，启动时明确告警
     if not secure_config.secret("AUTH_SECRET"):
         print("持久密钥警告: 未设置 AUTH_SECRET —— 账号加密密钥为进程内随机，"

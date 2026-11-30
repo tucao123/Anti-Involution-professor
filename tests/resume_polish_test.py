@@ -1,29 +1,42 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""简历润色单测：模板白名单 / 管理员鉴权 / PII 双向闸门 / 本地链路 / 诊断结构。"""
+"""简历润色单测：DOCX 模板白名单 / 管理员鉴权 / PII 双向闸门 / 本地链路 / 诊断结构。"""
 from __future__ import annotations
 
+import io
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import auth
 import local_vlm
+import phrase_cards
 import privacy
 import resume_templates as rt
 import server
 from fastapi.testclient import TestClient
+from routers import resume as resume_router
 
 PASS = 0
 FAIL = 0
-HTML = ('<html><head><style>body{font-family:sans-serif}</style></head><body>'
-        '<h1>{{name}} · {{target_role}}</h1><p>{{summary}}</p><div>{{experiences}}</div>'
-        '<div>{{skills}}</div></body></html>')
-META = {"id": "classic_test", "name": "测试模板", "description": "单页",
-        "slots": ["name", "target_role", "summary", "experiences", "skills"], "enabled": True}
+META = {"id": "classic_test", "name": "测试模板", "description": "单页", "enabled": True}
+
+
+def make_docx(text="{{name}} {{target_role}} {{summary}} {{experiences}} {{skills}}"):
+    """造一个最小合法 DOCX，占位符作为普通文本写入。"""
+    import docx_template as dt
+    from docx import Document
+    d = Document()
+    d.add_paragraph(text)
+    buf = io.BytesIO()
+    d.save(buf)
+    raw = buf.getvalue()
+    assert dt.scan(raw), "测试样本未扫描到占位符"
+    return raw
 
 
 def ok(name, cond, detail=""):
@@ -38,16 +51,16 @@ def ok(name, cond, detail=""):
 
 def main():
     rt.ROOT = Path(tempfile.mkdtemp(prefix="zhiyin-tpl-"))
-    meta = rt.save(META, HTML)
-    ok("模板保存与元信息", meta["id"] == "classic_test" and len(rt.list_enabled()) == 1)
-    ok("同名 id 更新而非重复", rt.save({**META, "name": "改名"}, HTML)["name"] == "改名"
+    docx = make_docx()
+    meta = rt.save_docx(META, docx)
+    ok("模板保存与元信息", meta["id"] == "classic_test" and meta["format"] == "docx"
+       and len(rt.list_enabled()) == 1)
+    ok("同名 id 更新而非重复", rt.save_docx({**META, "name": "改名"}, docx)["name"] == "改名"
        and len(rt.list_all()) == 1)
-    for label, bad in (("脚本注入", "<script>alert(1)</script>" + HTML),
-                       ("事件属性", HTML.replace("<body>", '<body onclick="x()">')),
-                       ("外链资源", HTML.replace("</head>", '<img src="https://x.cn/a.png"></head>')),
-                       ("未知占位符", HTML.replace("{{summary}}", "{{secret}}"))):
+    for label, bad in (("非法文件头", b"NOT_A_ZIP"),
+                       ("未知占位符", make_docx("{{secret}}"))):
         try:
-            rt.save({**META, "id": "bad_tpl"}, bad)
+            rt.save_docx({**META, "id": "bad_tpl"}, bad)
             ok(label + "被拒绝", False, "被接受了")
         except rt.TemplateRejected:
             ok(label + "被拒绝", True)
@@ -59,7 +72,7 @@ def main():
 
     # 管理接口鉴权：required 模式下匿名 / 个人被拦，管理员放行
     admin_hash = auth.make_admin_hash("StrongPass2026")
-    write_paths = ["/api/admin/resume-templates", "/api/admin/resume-templates/delete",
+    write_paths = ["/api/admin/resume-templates/upload", "/api/admin/resume-templates/delete",
                    "/api/admin/resume-templates/toggle"]
     with patch.object(auth, "mode", return_value="required"):
         anon = TestClient(server.app)
@@ -69,7 +82,7 @@ def main():
                resp.status_code == 401 and resp.json().get("error") == "AUTH_REQUIRED",
                str(resp.status_code))
         resp = anon.get("/api/admin/resume-templates")
-        ok("匿名读模板源码 403", resp.status_code == 403 and resp.json().get("error") == "ADMIN_REQUIRED",
+        ok("匿名读模板 403", resp.status_code == 403 and resp.json().get("error") == "ADMIN_REQUIRED",
            str(resp.status_code))
 
         personal = TestClient(server.app)
@@ -88,14 +101,20 @@ def main():
             admin = TestClient(server.app)
             lg = admin.post("/api/auth/admin/login", json={"password": "StrongPass2026"})
             ok("管理员登录", lg.status_code == 200 and lg.json()["role"] == "admin")
-            resp = admin.post("/api/admin/resume-templates", json={**META, "html": HTML})
-            ok("管理员保存模板 200", resp.status_code == 200 and resp.json()["meta"]["id"] == "classic_test",
-               resp.text[:160])
+            resp = admin.post("/api/admin/resume-templates/upload",
+                              data={"id": "classic_test", "name": "测试模板", "enabled": "true"},
+                              files={"file": ("tpl.docx", docx,
+                                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document")})
+            ok("管理员上传 DOCX 模板 200", resp.status_code == 200
+               and resp.json()["meta"]["id"] == "classic_test"
+               and resp.json()["meta"]["format"] == "docx", resp.text[:160])
             resp = admin.get("/api/admin/resume-templates")
-            ok("管理员读模板源码含 html",
-               resp.status_code == 200 and "html" in (resp.json()["templates"][0] or {}), resp.text[:160])
-            resp = admin.post("/api/admin/resume-templates", json={**META, "html": "<script>x</script>" + HTML})
-            ok("管理员提交 XSS 模板 400",
+            ok("管理员读模板列表不含 html",
+               resp.status_code == 200 and "html" not in (resp.json()["templates"][0] or {}), resp.text[:160])
+            resp = admin.post("/api/admin/resume-templates/upload",
+                              data={"id": "bad_tpl", "name": "假文件", "enabled": "true"},
+                              files={"file": ("bad.docx", b"NOT_A_ZIP", "application/octet-stream")})
+            ok("管理员上传非 DOCX 模板 400",
                resp.status_code == 400 and resp.json()["error"] == "TEMPLATE_REJECTED", resp.text[:160])
 
         # 润色：PII 双向闸门 + 本地链路 + 诊断结构
@@ -131,19 +150,154 @@ def main():
         ok("经历条数不一致被拒 400",
            resp.status_code == 400 and resp.json()["error"] == "POLISH_COUNT_MISMATCH", resp.text[:160])
 
+        # 表达范式卡片只在内部匹配后注入用户提示；卡片备注不进模型。
+        phrase_clean = {**clean, "experiences": ["负责数据看板，提升效率，交付指标"]}
+        seen: dict[str, Any] = {}
+
+        def _capture(payload):
+            seen.update(payload)
+            return fake
+
+        with patch.object(local_vlm, "polish", side_effect=_capture):
+            resp = personal.post("/api/resume-polish", json=phrase_clean)
+        ok("范式骨架注入润色请求", "表达范式示范" in str(seen.get("phrase_examples") or ""),
+           str(seen.get("phrase_examples") or "")[:120])
+        ok("响应区分召回与采纳", resp.status_code == 200
+           and isinstance(resp.json().get("recalled_cards"), list)
+           and resp.json().get("applied_cards") == []
+           and resp.json().get("applied_by") == {}
+           and resp.json().get("phrases_used") == [], resp.text[:160])
+        ok("卡片备注不送模型", "无基线数据不要补数字" not in str(seen.get("phrase_examples") or ""))
+
+        # 事实串味：输出出现输入没有的专名 / 百分比 → 整批拒绝，保留诊断与原文，不生成快照。
+        drifted = {**fake, "polished": {**fake["polished"],
+                                     "summary": "熟悉 Python 与 Spark，效率提升 30%"}}
+        drift_audits: list[tuple[Any, Any]] = []
+        with patch.object(local_vlm, "polish", return_value=drifted), \
+             patch.object(privacy, "audit", side_effect=lambda *a, **k: drift_audits.append((a, k))):
+            resp = personal.post("/api/resume-polish", json=clean)
+        body = resp.json()
+        ok("事实串味返回 400 FACT_DRIFT",
+           resp.status_code == 400 and body.get("error") == "FACT_DRIFT", resp.text[:160])
+        ok("串味降级保留原文与诊断",
+           body.get("polished", {}).get("summary") == clean["summary"]
+           and body.get("diagnostics") == fake["diagnostics"], resp.text[:160])
+        ok("串味提示明确不显示被拒文本",
+           "已拦截" in (body.get("message") or "") and "Spark" not in resp.text, resp.text[:160])
+        ok("串味审计不记字段与差集",
+           not any("Spark" in str((a, k)) or "30%" in str((a, k)) for a, k in drift_audits),
+           str(drift_audits)[:160])
+
+    # 本地 4B 模型偶发合并 / 拆分经历，润色层必须确定性与输入对齐，不能让整次请求失败
+    payload = {"summary": "原概述", "experiences": ["经历一", "经历二"], "skills": "SQL",
+               "deep_layout": True}
+    aligned = local_vlm._align_polish(
+        {"polished": {"summary": "", "experiences": ["合并后的一条"], "skills": ""}}, payload)
+    ok("模型合并经历时按已脱敏原文补齐",
+       aligned["polished"]["experiences"] == ["合并后的一条", "经历二"], str(aligned))
+    ok("模型留空字段时回退到原文",
+       aligned["polished"]["summary"] == "原概述" and aligned["polished"]["skills"] == "SQL")
+    aligned_more = local_vlm._align_polish(
+        {"polished": {"experiences": ["一", "二", "三"]}}, {"experiences": ["原文一"]})
+    ok("模型多拆经历时按输入条数截断且不缩水",
+       aligned_more["polished"]["experiences"] == ["原文一"], str(aligned_more))
+    shrunk = local_vlm._align_polish(
+        {"polished": {"summary": "熟悉 Python。",
+                      "experiences": ["用 SQL 分组统计"],
+                      "skills": "SQL"}},
+        {"summary": "熟悉 Python 与 SQL，做过用户行为分析与报表。",
+         "experiences": ["用 SQL 完成用户分组统计并输出多张周报，支撑运营决策"],
+         "skills": "Python, SQL, Excel"})
+    ok("事实丢失才回退（概述 / 技能）",
+       shrunk["polished"]["summary"] == "熟悉 Python 与 SQL，做过用户行为分析与报表。" and
+       shrunk["polished"]["skills"] == "Python、SQL、Excel", str(shrunk))
+    ok("事实齐全时允许表达变短，不再整条回退",
+       shrunk["polished"]["experiences"][0] == "用 SQL 分组统计", str(shrunk))
+    lost_fact = local_vlm._align_polish(
+        {"polished": {"experiences": ["完成分组统计"]}},
+        {"experiences": ["使用 Python 完成用户分组统计"]})
+    ok("技术名词丢失时仍回退原文",
+       lost_fact["polished"]["experiences"][0] == "使用 Python 完成用户分组统计", str(lost_fact))
+    line_calls: list[str] = []
+
+    def _line_reply(messages, schema):
+        line_calls.append(str(messages[0]["content"]))
+        source = messages[1]["content"].split("原文：", 1)[1].splitlines()[0]
+        return {"text": "改后" + source}
+
+    with patch.object(local_vlm, "_invoke_model", side_effect=_line_reply):
+        data = local_vlm.polish(payload)
+    ok("本地逐条短 prompt 每条一次调用",
+       len(line_calls) == 4 and all(t == local_vlm.POLISH_LINE_INSTRUCTION for t in line_calls),
+       str(line_calls))
+    ok("本地润色链路按原条数组装",
+       len(data["polished"]["experiences"]) == 2 and
+       data["polished"]["experiences"] == ["改后经历一", "改后经历二"] and
+       data["polished"]["summary"] == "改后原概述", str(data))
+    ok("逐条结果也生成编排计划",
+       data["layout_plan"]["version"] == "layout_plan_v1" and
+       [s["key"] for s in data["layout_plan"]["sections"]] == ["summary", "experiences", "skills"],
+       str(data.get("layout_plan")))
+    # 事实闸门分级：小写普通英文改写词不误拦，凭空大写专名 / 数字仍严拦。
+    base = {"experiences": ["使用 Python 完成 library management 系统"]}
+    ok("小写普通英文词改写不触发串味",
+       not resume_router._fact_drift(base, {"experiences": ["使用 Python 完成 library management 系统，提升效率"]}))
+    ok("凭空大写专名仍被串味闸门拦截",
+       bool(resume_router._fact_drift(base, {"experiences": ["使用 Python 完成 library management 系统，获得 AWS 认证"]})))
+    ok("凭空数字仍被串味闸门拦截",
+       bool(resume_router._fact_drift(base, {"experiences": ["使用 Python 完成 library management 系统，效率提升 95%"]})))
+    with patch.object(phrase_cards, "enabled_cards",
+                      return_value=[dict(c) for c in phrase_cards.BUILTIN_CARDS]):
+        wide_hits = phrase_cards.match(
+            ["ai应用开发工程师", "Python、SQL、Express、RAG",
+             "图书管理系统：Express+MySQL，实现增删改查与分页查询，支撑运营决策"], limit=3)
+    ok("目标岗位与技能参与范式匹配", len(wide_hits) >= 2,
+       str([c["id"] for c in wide_hits]))
+    vague = local_vlm._align_polish(
+        {"polished": {"summary": "熟悉数据", "experiences": ["做了一些项目"], "skills": "SQL"},
+         "diagnostics": []},
+        {"summary": "做过一些数据项目", "experiences": ["做了一些项目"], "skills": "SQL"})
+    ok("模糊措辞漏诊断时确定性补一条",
+       len(vague.get("diagnostics") or []) == 1 and
+       vague["diagnostics"][0]["type"] == "no_evidence", str(vague.get("diagnostics")))
+
     # 本地任务只走 local_vlm，不进 llm 的云端任务白名单
     ok("resume_polish 不在云端任务白名单", "resume_polish" not in server.llm.TASK_KINDS)
     ok("本地润色函数存在", callable(local_vlm.polish))
-    ok("提示词要求模糊措辞必须诊断", "diagnostics 就必须至少给 1 项" in local_vlm.POLISH_SYSTEM
-       and "不能返回空数组" in local_vlm._build_polish_messages(clean)[1]["content"])
-    try:
-        local_vlm.PolishOutput.model_validate({
-            "polished": {"summary": "x"},
-            "diagnostics": [{"type": "unknown", "field": "skills", "suggestion": "改一下", "actionable": True}],
-            "note": "x"})
-        ok("非法诊断 type 被 schema 拒绝", False)
-    except Exception:
-        ok("非法诊断 type 被 schema 拒绝", True)
+    short = local_vlm._build_line_messages("用 SQL 完成分组统计")
+    ok("短 prompt 只有一句话和极简指令",
+       len(short) == 2 and short[0]["content"] == local_vlm.POLISH_LINE_INSTRUCTION and
+       short[1]["content"] == "原文：用 SQL 完成分组统计", str(short))
+    ok("短 prompt 不再塞 JSON 契约与编排规则",
+       not any(k in str(short) for k in ("layout_plan", "diagnostics", "polished")))
+    ok("逐条输出 schema 只有 text 字段", set(local_vlm.PolishLine.model_fields) == {"text"})
+    ok("长润色提示词已删除", not hasattr(local_vlm, "POLISH_SYSTEM") and
+       not hasattr(local_vlm, "LAYOUT_PLAN_HINT"))
+    patterns = local_vlm._line_patterns(
+        "表达范式示范（仅参考句式与节奏）：\n1. [技能应用] 使用〔技术栈〕实现〔功能〕\n槽位只能填用户原文已有的信息")
+    ok("范式只取骨架句子不取规则", patterns == ["使用〔技术栈〕实现〔功能〕"], str(patterns))
+    ok("诊断类型由代码闸门固定",
+       all(d["type"] in ("no_evidence", "no_quant", "unclear", "capability_gap")
+           for d in vague["diagnostics"]), str(vague["diagnostics"]))
+
+    # 方案 A：删掉脱敏-还原链路，画像 / 润色 / 导出三处一致用真名。
+    ok("ResumeExtract schema 已删 org_names", "org_names" not in local_vlm.ResumeExtract.model_fields)
+    ok("提示词要求单位照抄真名、删掉强制脱敏规则",
+       "单位名一律照抄原文真名" in local_vlm.RESUME_EXTRACT_SYSTEM
+       and "一律禁止出现真实学校名" not in local_vlm.RESUME_EXTRACT_SYSTEM
+       and "org_names" not in local_vlm.RESUME_EXTRACT_SYSTEM)
+    ok("字段清单已删 org_names", "org_names" not in local_vlm._build_messages(
+        "resume_extract_text", {"resume_text": "测试文本" * 20})[1]["content"])
+    ok("coerce_org_names 已删除", not hasattr(local_vlm, "coerce_org_names"))
+    # 真名贯穿画像：不脱敏、不被 PII 闸门误拦（scan_pii 只管手机号/身份证/邮箱）。
+    real_model = {"experience_context": ["洛阳理工学院：担任学习委员，组织学风建设",
+                                         "某某科技有限公司：负责后端开发"],
+                  "education": "本科", "skills": ["Python"]}
+    coarse = local_vlm.coerce_profile(real_model)
+    all_exp = " ".join(str(x) for x in (coarse.get("experience_context") or []) +
+                       (coarse.get("project_context") or []))
+    ok("画像保留真实单位名", "洛阳理工学院" in all_exp and "某某科技有限公司" in all_exp, all_exp)
+    ok("画像不再出现某单位/某学校占位", "某单位" not in all_exp and "某学校" not in all_exp, all_exp)
 
     print("\n%d PASS / %d FAIL" % (PASS, FAIL))
     return 1 if FAIL else 0

@@ -31,9 +31,11 @@ from typing import Annotated, Any
 
 from pydantic import Field, ValidationError, field_validator
 
+import layout_plan  # 编排契约：代码侧组装 layout_plan_v1，不让模型写长 JSON
 import llm  # 复用结构化输出契约，避免重复造轮子
 import job_info    # fail-closed：画像词闸门（coerce_profile 输出校验）
 import privacy     # fail-closed：PII 扫描（coerce_profile 输出校验）
+import skill_text  # 技能闸门：占位符清洗（解析 / 润色两处共用）
 import user_jd     # 技能词典：粗粒度类别 + 具体技术栈原词归类
 from secure_config import cfg, note_qwen_call
 
@@ -76,10 +78,11 @@ def timeout_s() -> int:
 
 
 def token_budget() -> int:
+    """长经历解析 / 逐条润色需要更大输出预算；仍留上限防止单个请求拖垮本机。"""
     try:
-        return max(512, min(8192, int(cfg.get("LOCAL_VLM_MAX_TOKENS", "4096"))))
+        return max(512, min(12288, int(cfg.get("LOCAL_VLM_MAX_TOKENS", "6144"))))
     except ValueError:
-        return 4096
+        return 6144
 
 
 def _host_ok(url: str) -> bool:
@@ -172,8 +175,9 @@ StrictModel = llm.StrictModel  # 单一契约来源
 
 ShortField = Annotated[str, Field(max_length=80)]
 CertList = Annotated[list[Annotated[str, Field(max_length=60)]], Field(max_length=20)]
-# 项目/实习经历是给专家读的岗位背景，需要保留技术栈与职责概要，上限放宽到 120 字。
-ExpList = Annotated[list[Annotated[str, Field(max_length=120)]], Field(max_length=12)]
+# 项目/实习经历要能支撑逐条润色与导出：保留原文完整的技术栈、动作与结果，
+# 只留 120 字会把真实项目压成一句空话，导致「润色后反而比原文少」。
+ExpList = Annotated[list[Annotated[str, Field(max_length=600)]], Field(max_length=16)]
 
 
 def _as_list(v: Any, *, limit: int = 60, count: int = 20) -> list[str]:
@@ -188,81 +192,84 @@ def _as_list(v: Any, *, limit: int = 60, count: int = 20) -> list[str]:
 
 
 class ResumeExtract(StrictModel):
+    # 身份 / 概述字段只用于本机回填「简历润色」输入框，coerce_profile 不会把它们
+    # 放进画像（job_profile），因此不进 RAG / 专家 / 向量库，也不落盘。
+    name: ShortField = Field(default="", description="姓名，仅本机回填简历输入框")
+    contact: Annotated[str, Field(max_length=160)] = Field(default="", description="电话 / 邮箱原文，仅本机回填")
+    phone: Annotated[str, Field(max_length=40)] = Field(default="", description="手机号原文，仅本机回填")
+    email: Annotated[str, Field(max_length=80)] = Field(default="", description="邮箱原文，仅本机回填")
+    school: ShortField = Field(default="", description="毕业院校原文，仅本机回填")
+    age: ShortField = Field(default="", description="年龄原文，仅本机回填")
+    politics: ShortField = Field(default="", description="政治面貌原文，仅本机回填")
+    summary: Annotated[str, Field(max_length=1200)] = Field(default="", description="原文个人简介 / 自我评价")
     target_role: ShortField = Field(default="", description="求职意向 / 目标岗位，无则空串")
     salary_expectation: ShortField = Field(default="", description="期望薪资，如 7000-9000元/月；无则空串")
     major: ShortField = Field(default="", description="专业")
     education: ShortField = Field(default="", description="学历层次，如本科 / 硕士")
+    education_detail: Annotated[str, Field(max_length=1200)] = Field(
+        default="", description="教育经历原文串：学校 / 专业 / 起止时间 / 排名 / 主修课程，照原文保留")
     certificates: CertList = Field(default_factory=list, description="证书名称，不含发证机构")
     honors: CertList = Field(default_factory=list, description="荣誉奖项短名")
     skills: CertList = Field(default_factory=list, description="技能关键词短名，不含句子")
-    experience_context: ExpList = Field(default_factory=list, description="项目或实习：每项含项目名+技术栈+做了什么，公司 / 学校匿名化为某单位 / 某学校")
+    # 两个章节互不重复：工作经历放任职 / 实习 / 校园职务，项目经历放具体项目。
+    # 单位名保留原文真名（用户需要真名；隐私边界是不落盘 / 不外发 / no-store）。
+    experience_context: ExpList = Field(default_factory=list, description="工作 / 实习 / 校园职务经历：每项含真实单位名 + 岗位或职务 + 做了什么 + 结果；不要写具体项目，项目放 project_context")
+    project_context: ExpList = Field(default_factory=list, description="项目经历：每项含项目名 + 技术栈 + 做了什么 + 结果；不要与工作经历重复")
     level_hint: Annotated[str, Field(pattern=r"^(junior|senior|unspecified)$")] = Field(
         default="unspecified", description="仅据岗位语境判断的级别")
 
     _norm = field_validator("certificates", "honors", "skills", mode="before")(
         lambda cls, v: _as_list(v))
-    _norm_exp = field_validator("experience_context", mode="before")(
-        lambda cls, v: _as_list(v, limit=120, count=12))
+    _norm_exp = field_validator("experience_context", "project_context", mode="before")(
+        lambda cls, v: _as_list(v, limit=600, count=16))
 
 
-class PolishTexts(StrictModel):
-    summary: Annotated[str, Field(max_length=900)] = Field(default="", description="润色后的个人概述")
-    experiences: list[Annotated[str, Field(max_length=500)]] = Field(
-        default_factory=list, max_length=12, description="逐条润色后的经历，条数与原样一致")
-    skills: Annotated[str, Field(max_length=600)] = Field(default="", description="润色后的技能表述")
+class PolishLine(StrictModel):
+    """逐条短 prompt 的唯一输出契约：一句话改写结果。"""
+    text: Annotated[str, Field(max_length=1200)] = Field(default="", description="一句话改写结果")
 
 
-class PolishDiagnostic(StrictModel):
-    type: Annotated[str, Field(pattern=r"^(no_evidence|no_quant|unclear|capability_gap)$")] = Field(
-        description="问题类型：缺证据 / 缺量化 / 表述乱 / 能力缺口")
-    field: Annotated[str, Field(min_length=1, max_length=60)] = Field(description="出问题的字段名")
-    quote: Annotated[str, Field(max_length=160)] = Field(default="", description="触发问题的原文片段")
-    suggestion: Annotated[str, Field(min_length=4, max_length=200)] = Field(description="怎么改的建议")
-    actionable: bool = Field(description="true 可勾选改写；false 仅作能力缺口接力给洞察对齐")
+# 逐条短 prompt：一次调用只改一句话。长规则、JSON 结构、layout_plan 与诊断
+# 全部由代码侧组装；模型只做它擅长的事——把一句话换个更清楚的说法。
+POLISH_LINE_INSTRUCTION = (
+    '把这句话改写成更清楚的简历表达；保留原文的事实、数字、专有名词和动作结果，不新增内容。'
+    '只输出 JSON：{"text":"改写结果"}'
+)
 
 
-class PolishOutput(StrictModel):
-    polished: PolishTexts = Field(description="只改表达后的三个字段")
-    diagnostics: list[PolishDiagnostic] = Field(default_factory=list, max_length=8,
-                                                description="表达问题与能力缺口清单")
-    note: Annotated[str, Field(max_length=200)] = Field(
-        default="未改动你的事实与时间；只调整表达。", description="改写边界说明")
-
-
-POLISH_SYSTEM = """简历表达润色器。只输出一个JSON对象，字段名用英文，不要思考过程、不要markdown、不要解释。
-硬规则：不编造任何事实、数字、学校、公司、时间、证书；不把没做过的事写成做过；只调整表达顺序与措辞。
-输出字段：polished（summary / experiences / skills）、diagnostics、note。
-polished.experiences 必须与输入 experiences 条数一致、顺序一致，每条只做表达润色。
-diagnostics 每项含 type / field / quote / suggestion / actionable：
-- no_evidence（说了能力但没有具体动作或结果）、no_quant（缺可核对的量化，但不能替用户编数字）、unclear（逻辑或表述乱）三项 actionable=true；
-- capability_gap（岗位要求但简历里没有的能力）actionable=false，只在诊断里列出，绝不写进 polished。
-quote 用输入原文片段，不引用姓名、电话、邮箱或具体公司学校名。diagnostics 最多 8 项。
-只要输入出现「一些 / 一些练习 / 做了一些 / 整理了一下 / 比较感兴趣 / 参与过 / 负责过」等模糊措辞，
-或只列技能名却没有具体动作与结果，diagnostics 就必须至少给 1 项 no_evidence / no_quant / unclear；
-不要因为润色完成就把 diagnostics 置空。只有每条经历都有明确动作和可核对结果时才允许空数组。
-note 固定写「未改动你的事实与时间；只调整表达。」"""
-
-
-RESUME_EXTRACT_SYSTEM = """简历岗位字段抽取器。只输出一个JSON对象，字段名用英文，不要思考过程、不要markdown、不要解释。
-禁止输出：姓名、手机号、邮箱、证件号、住址、性别、具体学校名、具体公司名；学校写「某学校」、公司写「某单位」。
+RESUME_EXTRACT_SYSTEM = """简历字段抽取器。只输出一个JSON对象，字段名用英文，不要思考过程、不要markdown、不要解释。
+身份字段仅限九个：name 填姓名原文，contact 填电话与邮箱原文（多个用「 / 」分隔，不要只留一个），phone 只填手机号原文，email 只填邮箱原文，school 填毕业院校原文，age 填年龄原文，politics 填政治面貌原文，summary 填「个人简介 / 自我评价 / 自我介绍」整段原文，education_detail 填教育经历整段原文（学校、专业、起止时间、排名、主修课程都保留，不要概括成学历二字）。没有就空串，不要编造、不要改写。这九个字段只用于把简历填回输入框，不会被用作岗位画像。
+单位名一律照抄原文真名（如「洛阳理工学院」「某某科技有限公司」），不要写「某学校」「某单位」——用户导出简历需要真实单位名；全链路只在本机内存处理，不落盘不外发。
+除以上九个身份字段外的其它字段禁止夹带：证件号、住址、性别。
 禁止输出评分/画像词。skills 只写技能关键词。没有的字段留空字符串或空数组。
 salary_expectation 填简历里的期望薪资原文（如「7000-9000元/月」），没有就留空串，不要估算。
 education 只填学历层次（本科/硕士/博士/大专），若写成「计算机科学与技术（本科）」要拆出「本科」；不要把学校名当学历。
-experience_context 每项写一个项目/实习：项目名 + 技术栈 + 做了什么（如「RAG答疑机器人：Python+LlamaIndex+重排，做文档入库与引用问答」），最多8项，每项60字内，保留每个项目，不要合并或只写极短短句。
+experience_context 只写工作 / 实习 / 校园职务：真实单位名 + 岗位或职务 + 做了什么 + 结果（如「某某学院：学习委员，搭建师生沟通渠道，组织班级学风建设」）；没有任职经历就空数组。不要把项目写进来。
+project_context 只写具体项目：项目名 + 技术栈 + 做了什么 + 结果（如「RAG答疑机器人：Python+LlamaIndex+重排，做文档入库与引用问答，支持多轮追问」）；没有项目就空数组。
+两个字段互不重复：同一段内容只能出现在其中一个字段。每项最多600字，各最多16项。逐项照原文完整保留技术名词、动作与结果，不要合并、不要概括成极短短句、不要删掉结果描述。
 level_hint 只能填 junior / senior / unspecified 三者之一（初级/应届填 junior，资深/高级填 senior，其余或不确定填 unspecified），不要填中文或其他值。"""
 
 
 def _build_messages(task: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
     # 只给紧凑字段名清单（不塞完整 JSON Schema：既省 token，也避免视觉模型照着中文简历结构乱命名字段）
-    fields = "target_role, salary_expectation, major, education, certificates, honors, skills, experience_context, level_hint"
+    fields = ("name, contact, phone, email, school, age, politics, summary, education_detail, "
+              "target_role, salary_expectation, major, education, certificates, honors, skills, "
+              "experience_context, project_context, level_hint")
+    split_hint = ("\n任职 / 实习 / 校园职务放 experience_context，具体项目放 project_context；"
+                  "同一内容不得同时出现在两个字段：这是简历里「工作经历」和「项目经历」两个章节，不能重复。"
+                  "\n单位名照抄原文真名，不要写「某单位 / 某学校」。")
     if task == "resume_extract_image":
         # 图片视觉识别时模型容易把多个项目合并成一条；明确逐条列出，向文本路径看齐。
         text = ("从这张简历图片逐字识别并抽取岗位字段。只输出JSON对象，字段名用英文：" + fields +
-                "\n逐条阅读图片里的每个项目/实习，experience_context 一项一个项目、不要合并，最多8项；"
+                split_hint +
+                "\n逐条阅读图片里的每段任职和每个项目，一项一条、不要合并，各最多16项；"
+                "每项最多600字，必须照图片原文保留技术名词、动作与结果，不要缩成短句；"
                 "education/薪资/技能/证书都要按图片原文抽，图片里没有的才留空。")
     else:
         text = ("从这段简历文字抽取岗位字段。只输出JSON对象，字段名用英文：" + fields +
-                "\n\n简历文字：\n" + str(payload.get("resume_text") or "")[:4000])
+                split_hint +
+                "\n每项经历照原文完整保留技术名词、动作与结果，最多16项、每项最多600字，不要合并或概括。" +
+                "\n\n简历文字：\n" + str(payload.get("resume_text") or "")[:12000])
     content: list[dict[str, Any]] = [{"type": "text", "text": text}]
 
     image_b64 = payload.get("image_base64")
@@ -280,23 +287,75 @@ def _build_messages(task: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _build_polish_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    """润色输入必须已在浏览器脱敏；这里只做长度收敛，不接触真实 PII。"""
-    selected = list(payload.get("selected") or [])[:8]
-    text = (
-        "按系统规则润色下面这份已脱敏的简历字段。只输出 JSON 对象："
-        '{"polished":{"summary":"...","experiences":["..."],"skills":"..."},'
-        '"diagnostics":[{"type":"no_evidence","field":"...","quote":"...","suggestion":"...","actionable":true}],'
-        '"note":"未改动你的事实与时间；只调整表达。"}\n'
-        "目标岗位：" + str(payload.get("target_role") or "")[:80] + "\n"
-        "概述：" + str(payload.get("summary") or "")[:900] + "\n"
-        "经历：" + json.dumps(list(payload.get("experiences") or [])[:12], ensure_ascii=False)[:2400] + "\n"
-        "技能：" + str(payload.get("skills") or "")[:600] + "\n"
-        "上面若有模糊措辞或只有技能名没有动作与结果，diagnostics 必须至少列一项，不能返回空数组。\n"
-        "本次只改这些诊断项（空表示全量润色）：" + json.dumps(selected, ensure_ascii=False)[:600]
-    )
-    return [{"role": "system", "content": POLISH_SYSTEM},
+_EXAMPLE_LINE_RE = re.compile(r"^\s*\d+\.\s*\[[^\]]+\]\s*(.+)$")
+
+
+def _line_patterns(examples: Any) -> list[str]:
+    """从召回卡示范段里只取骨架句子（不取说明/规则），每条短 prompt 最多带一条。"""
+    out: list[str] = []
+    for line in str(examples or "").splitlines():
+        match = _EXAMPLE_LINE_RE.match(line)
+        if match:
+            pattern = match.group(1).strip()[:120]
+            if pattern and pattern not in out:
+                out.append(pattern)
+    return out[:8]
+
+
+def _build_line_messages(source: str, pattern: str = "") -> list[dict[str, Any]]:
+    """一次调用只给一句话 + 极简指令；可选一条骨架句式，不塞整份 JSON 契约。"""
+    text = "原文：" + str(source or "").strip()[:1200]
+    if pattern:
+        text += "\n参考句式：" + str(pattern).strip()[:120]
+    return [{"role": "system", "content": POLISH_LINE_INSTRUCTION},
             {"role": "user", "content": text}]
+
+
+def _rewrite_line(source: str, pattern: str = "") -> str:
+    """单句改写；调用失败原样抛出，由上层决定整批降级还是逐条回退。"""
+    data = _invoke_model(_build_line_messages(source, pattern), PolishLine)
+    return str(data.get("text") or "").strip()[:1200]
+
+
+def build_layout_plan(polished: dict[str, Any]) -> dict[str, Any]:
+    """代码按已对齐的润色结果生成 layout_plan_v1，schema / 闸门 / 归因都不用改。"""
+    def item(text: str, ref: str) -> dict[str, Any]:
+        return {"text": str(text or "").strip()[:800], "source_ref": ref, "used_cards": []}
+
+    sections: list[dict[str, Any]] = []
+    summary = str(polished.get("summary") or "").strip()
+    if summary:
+        sections.append({"key": "summary", "mode": "paragraph",
+                         "items": [item(summary, "summary")]})
+    experiences = [str(x or "").strip() for x in (polished.get("experiences") or [])]
+    if experiences:
+        sections.append({"key": "experiences", "mode": "bullets",
+                         "items": [item(text, "experiences[%d]" % i)
+                                   for i, text in enumerate(experiences[:16]) if text]})
+    skills = str(polished.get("skills") or "").strip()
+    if skills:
+        sections.append({"key": "skills", "mode": "paragraph",
+                         "items": [item(skills, "skills")]})
+    return {"version": layout_plan.VERSION, "sections": sections}
+
+
+def assemble_polish(payload: dict[str, Any], summary: str, experiences: list[str],
+                    skills: str, *, deep_layout: bool = True) -> dict[str, Any]:
+    """把逐条结果装回原 schema，复用同一套对齐 / 诊断 / 编排闸门。"""
+    data = {
+        "polished": {"summary": str(summary or "").strip()[:1200],
+                     "experiences": [str(x or "").strip()[:800]
+                                     for x in list(experiences or [])[:16]],
+                     "skills": str(skills or "").strip()[:1200]},
+        "diagnostics": [],
+        "note": "未改动你的事实与时间；只调整表达。",
+        "layout_plan": {"version": layout_plan.VERSION, "sections": []},
+    }
+    aligned = _align_polish(data, payload)
+    # 先过事实闸门再生成编排：计划里的 text 必须与最终导出的 polished 完全一致。
+    if deep_layout:
+        aligned["layout_plan"] = build_layout_plan(aligned["polished"])
+    return aligned
 
 
 # 视觉模型常照着简历输出中文字段名 / 嵌套对象；统一归一到英文契约键。
@@ -424,7 +483,8 @@ def _build_request(style: str, messages: list[dict[str, Any]]) -> dict[str, Any]
             "format": "json",
             # 默认 4096 上下文装不下大图的视觉 token（4407 就会直接 400）。
             # 前端已把图片降到最长边 1600px，这里再显式给足上下文余量。
-            "options": {"temperature": 0.1, "num_predict": budget, "num_ctx": 8192},
+            # 长经历逐条解析 / 润色需要更大的上下文，8192 装不下 16 条长经历 + 输出。
+            "options": {"temperature": 0.1, "num_predict": budget, "num_ctx": 16384},
         }
     # OpenAI 兼容 /v1/chat/completions：image_url data URL + response_format + chat_template_kwargs
     return {
@@ -589,15 +649,118 @@ def extract(task: str, payload: dict[str, Any]) -> dict[str, Any]:
     return _invoke_model(_build_messages(task, payload), ResumeExtract)
 
 
+# 通用技术词不算「事实」：模型把 API 改写成「接口」不应触发回退 / 闸门。
+FACT_COMMON = frozenset({
+    "api", "web", "html", "css", "mysql", "express", "github", "actions",
+    "restful", "bi", "sql", "javascript", "python", "java", "go", "linux",
+})
+_FACT_RE = re.compile(r"\d+(?:\.\d+)?|[A-Za-z][A-Za-z0-9+#.]*|[“「『《][^”」』》]{1,40}[”」』》]")
+
+
+def _fact_fingerprint(text: str) -> set[str]:
+    """事实令牌：数字 / 技术名词 / 引号专名；全部算事实，改写时必须保留。"""
+    return {match.group(0).lower() for match in _FACT_RE.finditer(str(text or ""))}
+
+
+def _align_polish(data: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """把模型输出对齐到输入：缺条补齐、多余截断、事实丢失才回退原文。
+
+    4B 本地模型常把两条经历合并成一条；润色本身趋简，按长度回退会让真改写
+    永远看不到。这里只校验原文里的事实令牌是否还在：事实齐全就采用改写，
+    允许表达更短；只有事实被抹掉才确定性回退到浏览器已脱敏的输入原文。
+    """
+    polished = data.get("polished")
+    if not isinstance(polished, dict):
+        polished = {}
+
+    def text(value: Any, limit: int) -> str:
+        return str(value or "").strip()[:limit]
+
+    sources = [text(item, 800) for item in list(payload.get("experiences") or [])[:16]]
+    outputs = [text(item, 800) for item in list(polished.get("experiences") or [])]
+
+    def keep(source: str, output: str) -> str:
+        # 只查事实是否齐全，不查长度：改写变短是正常的，抹掉事实才回退。
+        if (not output or (output in source and output != source) or
+                _fact_fingerprint(source) - _fact_fingerprint(output)):
+            return source
+        return output
+
+    polished["experiences"] = [
+        keep(sources[index], outputs[index] if index < len(outputs) else "")
+        for index in range(len(sources))
+    ]
+    for key, limit in (("summary", 1200), ("skills", 1200)):
+        source = text(payload.get(key), limit)
+        polished[key] = keep(source, text(polished.get(key), limit))
+    # 模型把技能写成 ... / 无 / 纯标点时直接清空，导出端据此隐藏整个章节。
+    polished["skills"] = skill_text.normalize_skills(polished.get("skills", ""))
+
+    # 4B 模型偶尔忽略「模糊措辞必须诊断」：这里做确定性兜底，只补诊断不改事实。
+    if not data.get("diagnostics"):
+        blob = str(payload.get("summary") or "") + " " + " ".join(
+            str(x or "") for x in list(payload.get("experiences") or [])[:16])
+        vague = next((w for w in ("做了一些", "整理了一下", "一些练习", "比较感兴趣",
+                                  "参与过", "负责过") if w in blob), None)
+        if vague:
+            data["diagnostics"] = [{
+                "type": "no_evidence", "field": "summary", "quote": vague,
+                "suggestion": "补充具体动作、方法与可核对结果，不要只写模糊描述（不能替你编数字）",
+                "actionable": True,
+            }]
+    data["polished"] = polished
+    return data
+
+
 def polish(payload: dict[str, Any]) -> dict[str, Any]:
-    """本地润色：输入是浏览器已脱敏的结构化字段，只在本机模型里改表达。"""
+    """本地润色：概述 / 每条经历 / 技能各一次短调用，代码再装回原 schema。
+
+    全部短调用都失败时如实抛错（不伪装成改写成功）；个别条目失败只回退该条原文，
+    由 _align_polish 统一做事实验证与诊断兜底。
+    """
     if not isinstance(payload, dict):
         raise LocalVLMUnavailable("PAYLOAD_NOT_SERIALIZABLE")
     try:
         json.dumps(payload, ensure_ascii=False)
     except (TypeError, ValueError):
         raise LocalVLMUnavailable("PAYLOAD_NOT_SERIALIZABLE") from None
-    return _invoke_model(_build_polish_messages(payload), PolishOutput)
+
+    summary = str(payload.get("summary") or "").strip()[:1200]
+    sources = [str(x or "").strip()[:800] for x in list(payload.get("experiences") or [])[:16]]
+    skills = str(payload.get("skills") or "").strip()[:1200]
+    items: list[tuple[str, str]] = []
+    if summary:
+        items.append(("summary", summary))
+    for index, source in enumerate(sources):
+        if source:
+            items.append(("experiences[%d]" % index, source))
+    if skills:
+        items.append(("skills", skills))
+
+    patterns = _line_patterns(payload.get("phrase_examples"))
+    results: dict[str, str] = {}
+    last_error: LocalVLMUnavailable | None = None
+    failed = 0
+    for index, (key, source) in enumerate(items):
+        # 范式只对经历有意义；概述 / 技能不喂骨架，避免把技能名硬套成句式。
+        pattern = (patterns[index % len(patterns)]
+                   if patterns and key.startswith("experiences[") else "")
+        try:
+            results[key] = _rewrite_line(source, pattern)
+        except LocalVLMUnavailable as exc:
+            last_error = exc
+            failed += 1
+            results[key] = source
+    if last_error is not None and failed == len(items):
+        raise last_error
+
+    return assemble_polish(
+        payload,
+        results.get("summary", summary),
+        [results.get("experiences[%d]" % i, source) for i, source in enumerate(sources)],
+        results.get("skills", skills),
+        deep_layout=bool(payload.get("deep_layout")),
+    )
 
 
 def coerce_profile(data: dict[str, Any]) -> dict[str, Any]:
@@ -611,8 +774,25 @@ def coerce_profile(data: dict[str, Any]) -> dict[str, Any]:
     education = str(data.get("education") or "")[:40]
     certs = [str(x)[:40] for x in (data.get("certificates") or []) if isinstance(x, str)][:20]
     honors = [str(x)[:40] for x in (data.get("honors") or []) if isinstance(x, str)][:20]
-    skills_raw = [str(x)[:30] for x in (data.get("skills") or []) if isinstance(x, str)][:20]
-    exp_raw = [str(x)[:120] for x in (data.get("experience_context") or []) if isinstance(x, str)][:12]
+    # 占位符（... / 无 / 暂无 / 未填写 / 纯标点）不算技能，解析阶段就清掉。
+    skills_raw = skill_text.normalize_skills(
+        [str(x)[:30] for x in (data.get("skills") or []) if isinstance(x, str)],
+        as_list=True)[:20]
+    # 工作经历 / 项目经历分开存，导出时各填各的章节，不再把同一段塞两遍。
+    # experience_context 仍保留两者合集，供面试 / 洞察等旧链路使用。
+    work_raw = [str(x)[:600] for x in (data.get("experience_context") or []) if isinstance(x, str)][:16]
+    proj_raw = [str(x)[:600] for x in (data.get("project_context") or []) if isinstance(x, str)][:16]
+    # 单位名保留原文真名：一条链路直通，画像 / 润色 / 导出三处一致，不存在「还原漏掉」。
+    # 隐私边界靠「不落盘 / 不外发 / no-store」保证，不做链路内脱敏-还原。
+    # 兜底：本机小模型偶尔把项目全写进 experience_context，project_context 留空。
+    # 只做「章节分流」，不改变事实；按原文里的项目特征词把这类条目移到项目字段。
+    if not proj_raw:
+        project_hint = re.compile(r"(项目|系统|平台|小程序|机器人|网站|APP|基于.{0,24}(实现|开发|搭建)|服务\s*\d+)", re.I)
+        moved = [x for x in work_raw if project_hint.search(x)]
+        if moved:
+            proj_raw = moved[:16]
+            work_raw = [x for x in work_raw if x not in set(moved)]
+    exp_raw = (work_raw + proj_raw)[:16]
     level = str(data.get("level_hint") or "unspecified")
     if level not in ("junior", "senior", "unspecified"):
         level = "unspecified"
@@ -682,6 +862,9 @@ def coerce_profile(data: dict[str, Any]) -> dict[str, Any]:
         "certificates": certs,
         "honors": honors,
         "experience_context": exp_raw,
+        # 简历润色页按这两个字段分别回填「工作经历」与「项目经历」，互不重复。
+        "work_context": work_raw,
+        "project_context": proj_raw,
         "skill_areas": skill_areas[:20],
         "level_hint": level,
         "coarse_summary": summary,
@@ -700,6 +883,82 @@ def coerce_profile(data: dict[str, Any]) -> dict[str, Any]:
         "user_data_vectorized": False,
     }
     return profile
+
+
+# 政治面貌是枚举型事实：原文没写就只能留空，不能凭应届生 / 年龄猜测。
+# 只做代码侧原文锚定，不给抽取 prompt 增加规则（规则越长模型越会照抄成幻觉）。
+_POLITICS_TERMS = (
+    "中共预备党员", "中共党员", "预备党员", "共青团员", "团员", "群众",
+    "无党派人士", "民主党派", "民革党员", "民盟盟员", "民建会员", "民进会员",
+    "农工党党员", "致公党党员", "九三学社社员", "台盟盟员",
+)
+
+
+def _grounded_politics(value: str, raw_text: str) -> str:
+    """有原文时只保留原文明确出现的政治面貌；图片模式无原文则只收窄到标准词。"""
+    if not value:
+        return ""
+    if not raw_text:
+        return next((term for term in _POLITICS_TERMS if term in value), "")
+    raw = re.sub(r"\s+", "", raw_text)
+    for term in _POLITICS_TERMS:
+        if term in value and term in raw:
+            return term
+    # 模型没照抄但原文写了：以原文为准取明确出现的标准词，不凭模型猜测。
+    for term in _POLITICS_TERMS:
+        if term in raw:
+            return term
+    return ""
+
+
+def coerce_identity(data: dict[str, Any], raw_text: str = "") -> dict[str, str]:
+    """从本机解析结果里取出身份 / 自述字段，单独回填「简历润色」输入框。
+
+    与 coerce_profile 严格隔离：这些字段不进画像、不进 RAG / 专家 / 向量库、
+    不落盘、不进审计，仅作为本次内存响应回到用户自己的浏览器。长度按导出白名单收敛。
+    contact 保留电话 / 邮箱原文兼容旧链路；phone / email 单独拆出供导出填空。
+    raw_text 非空时对政治面貌做原文锚定，挡掉模型凭空补填。
+    """
+    def clean(key: str, limit: int) -> str:
+        value = str(data.get(key) or "").strip()
+        # 去掉模型偶发的 markdown 包裹与首尾引号，不改写内容本身
+        value = re.sub(r"^[\s\"'`]+|[\s\"'`]+$", "", value)
+        return value[:limit]
+
+    contact = clean("contact", 160)
+    phone = clean("phone", 40)
+    email = clean("email", 80)
+    # 小模型有时只给组合串：按原文里的「/」「，」拆开，不推断、不改写。
+    if contact and (not phone or not email):
+        for part in re.split(r"\s*[/，,；;]\s*", contact):
+            part = part.strip()
+            if not part:
+                continue
+            if "@" in part and not email:
+                email = part[:80]
+            elif re.fullmatch(r"1[3-9]\d{9}", part) and not phone:
+                phone = part[:40]
+    return {
+        "name": clean("name", 80),
+        "contact": contact,
+        "phone": phone,
+        "email": email,
+        "school": clean("school", 80),
+        "age": clean("age", 80),
+        "politics": _grounded_politics(clean("politics", 80), raw_text),
+        "summary": clean("summary", 1200),
+    }
+
+
+def coerce_education(data: dict[str, Any]) -> dict[str, str]:
+    """教育细节走独立回填通道：画像只留学历层次，学校 / 时间 / 课程不进画像。"""
+    def clean(key: str, limit: int) -> str:
+        value = re.sub(r"^[\s\"'`]+|[\s\"'`]+$", "", str(data.get(key) or "").strip())
+        # 原文的项目符号只属于列表排版，不是事实；回填输入框时就去掉，避免导出时残留黑点。
+        value = re.sub(r"(?m)^\s*[•·●▪]\s*", "", value)
+        return value[:limit]
+    return {"level": clean("education", 40), "detail": clean("education_detail", 1200)}
+
 
 def unavailable_message(code: str) -> str:
     return {

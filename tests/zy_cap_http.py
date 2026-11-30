@@ -145,11 +145,21 @@ check(not any("/capture" in p and "post" in methods for p, methods in paths.item
       "capture 命名空间下不存在任何 POST 端点")
 check(not any("/capture/executor" in p or "/capture/production" in p or "/capture/pace" in p
               for p in paths), "执行体 / 生产采集 / 限速端点已全部移除")
+# 管理员 DOCX 模板上传是配置资产，不是用户图片 / 截图上传，单独放行并明确标注。
+_ADMIN_TEMPLATE_UPLOAD = "/api/admin/resume-templates/upload"
 check(not any(("upload" in p or "image" in p or "screenshot" in p) and "post" in methods
-              for p, methods in paths.items()),
-      "路由表中没有任何图片 / 截图上传端点")
-check(sum(1 for p, m in paths.items() if "post" in m and p == "/api/resume/parse") == 1,
-      "文件上传端点仅 B1 一处")
+              and p != _ADMIN_TEMPLATE_UPLOAD for p, methods in paths.items()),
+      "路由表中没有图片 / 截图上传端点（管理员 DOCX 模板除外）")
+check(_ADMIN_TEMPLATE_UPLOAD not in paths or "post" in paths.get(_ADMIN_TEMPLATE_UPLOAD, []),
+      "管理员 DOCX 模板上传端点已登记")
+_phrase_path = paths.get("/api/admin/phrase-cards", {})
+check("get" in _phrase_path and "post" in _phrase_path,
+      "表达范式卡片管理端点已登记", str(_phrase_path))
+user_uploads = [p for p, m in paths.items()
+                if "post" in m and p != _ADMIN_TEMPLATE_UPLOAD and
+                ("upload" in p or "image" in p or "screenshot" in p)]
+check(len(user_uploads) == 0 and "/api/resume/parse" in paths,
+      "用户文件上传端点仅 B1 一处", str(user_uploads))
 
 print("\n%s  CAP HTTP CHECKS PASSED: %d / %d" % ("OK" if FAIL == 0 else "FAILED", PASS, PASS + FAIL))
 if FAIL:

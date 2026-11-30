@@ -130,7 +130,7 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
   <div class="top">
     <div class="brand">
       <div class="brand-mark"></div>
-      <div class="brand-name">职引者 ZHIYIN<em>SIGN IN / REGISTER</em></div>
+      <div class="brand-name">职引者 ZHIYIN</div>
     </div>
     <a class="back" href="/workbench.html">← 返回工作台</a>
   </div>
@@ -138,15 +138,11 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
   <div class="grid">
     <!-- 左：品牌陈述 -->
     <aside class="aside">
-      <div class="eyebrow">ZHIYIN / 职引者</div>
-      <h1>先看清自己，<br>再<span class="acid">走进岗位。</span></h1>
-      <p class="lede">洞察对齐 → 定向学习 → 模拟面试。用国内岗位样本看清技能缺口，把每一步都走扎实。</p>
+      <div class="eyebrow">职引者</div>
+      <h1>登录 / 注册</h1>
       <div class="pts">
-        <div class="pt"><b>01</b><span>登陆后进入决策工作台，随时用右下角 AI 辅导追问。</span></div>
-        <div class="pt"><b>02</b><span>看板、材料、学习进度只存本机；账号仅用于鉴权，不做画像。</span></div>
-        <div class="pt"><b>03</b><span>本项目仅限研究与学习，不得用于任何商业行为。</span></div>
+        <div class="pt"><b>01</b><span>看板 / 材料 / 进度只存本机；账号仅用于鉴权，不用于画像或商业行为。</span></div>
       </div>
-      <div class="foot">账号体系：用户名 / 邮箱 + 密码 · 微信扫码 · GitHub 授权 · 管理员独立密码入口</div>
     </aside>
 
     <!-- 右：表单 -->
@@ -159,15 +155,14 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
 
       <!-- 登录 -->
       <div class="pane on" id="paneLogin">
-        <h2>欢迎回来。</h2>
-        <p class="sub">用账号密码，或用微信 / GitHub 快捷登录。</p>
+        <h2>登录</h2>
         <div class="social">
           <button class="sbtn wx" id="wxLogin"><svg viewBox="0 0 24 24"><path d="M8.7 3C4.9 3 1.8 5.7 1.8 9.1c0 1.9 1.1 3.6 2.8 4.7l-.7 2.1 2.4-1.2c.7.2 1.5.3 2.4.3h.6a5.5 5.5 0 0 1-.2-1.5c0-3.3 3-6 6.8-6h.5C15.6 5 12.5 3 8.7 3ZM6.5 7.6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm4.4 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></svg>微信登录</button>
           <button class="sbtn" id="ghLogin"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.51 2.87 8.34 6.84 9.69.5.09.68-.22.68-.49v-1.9c-2.78.62-3.37-1.2-3.37-1.2-.45-1.18-1.11-1.5-1.11-1.5-.91-.63.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.4 9.4 0 0 1 12 6.9c.85 0 1.71.12 2.51.34 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9v2.82c0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.23C22 6.58 17.52 2 12 2Z"/></svg>GitHub 登录</button>
         </div>
         <div class="divider">或使用账号密码</div>
         <form id="loginForm" autocomplete="off">
-          <div class="field"><label>用户名 / 邮箱</label><input type="text" id="loginId" placeholder="请输入用户名或邮箱" required></div>
+          <div class="field"><label>用户名 / 邮箱</label><input type="text" id="loginId" placeholder="用户名或邮箱" required></div>
           <div class="field"><label>密码</label>
             <div class="row"><input type="password" id="loginPw" placeholder="密码（至少 8 位）" required>
             <a class="link" href="#" id="toChange">改密码</a></div>
@@ -175,28 +170,26 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
           <button class="btn btn-acid geo" type="submit" id="loginBtn">登录 ↗</button>
           <div class="msg" id="loginMsg"></div>
         </form>
-        <div class="hint">还没有账号？点上方「注册」创建。首次登录无需邮箱验证（研究学习原型）。</div>
+        <div class="hint">还没有账号？点上方「注册」。</div>
       </div>
 
       <!-- 注册 -->
       <div class="pane" id="paneReg">
-        <h2>创建账号。</h2>
-        <p class="sub">用户名或邮箱 + 密码，注册后自动登录。</p>
+        <h2>注册</h2>
         <form id="regForm" autocomplete="off">
-          <div class="field"><label>用户名或邮箱</label><input type="text" id="regId" placeholder="用户名（3-32 位字母数字下划线）或邮箱" required></div>
+          <div class="field"><label>用户名或邮箱</label><input type="text" id="regId" placeholder="用户名或邮箱" required></div>
           <div class="field"><label>昵称（选填）</label><input type="text" id="regName" placeholder="页面显示名称" maxlength="40"></div>
           <div class="field"><label>密码</label><input type="password" id="regPw" placeholder="至少 8 位" required></div>
           <div class="field"><label>确认密码</label><input type="password" id="regPw2" placeholder="再输入一次" required></div>
           <button class="btn btn-ink geo" type="submit" id="regBtn">注册并登录 ↗</button>
           <div class="msg" id="regMsg"></div>
         </form>
-        <div class="hint">账号只用于登录鉴权，不做用户画像；昵称与邮箱加密存储，密码以 PBKDF2 哈希保存。</div>
+        <div class="hint">账号仅用于鉴权。</div>
       </div>
 
       <!-- 改密 -->
       <div class="pane" id="paneChange">
-        <h2>修改密码。</h2>
-        <p class="sub">需先登录本地账号。第三方快捷登录用户请返回登录页使用对应方式。</p>
+        <h2>修改密码</h2>
         <form id="changeForm" autocomplete="off">
           <div class="field"><label>当前密码</label><input type="password" id="oldPw" placeholder="当前密码" required></div>
           <div class="field"><label>新密码</label><input type="password" id="newPw" placeholder="至少 8 位" required></div>
@@ -209,15 +202,14 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
 
       <!-- 管理员：独立密码 -->
       <div class="pane" id="paneAdmin">
-        <h2 style="color:#a06a00">管理者登录。</h2>
-        <p class="sub">管理后台仅支持独立密码登录，不可用扫码或第三方授权。</p>
+        <h2 style="color:#a06a00">管理员登录</h2>
         <form id="adminForm" autocomplete="off">
-          <div class="field"><label>管理员密码</label><input type="password" id="adminPw" placeholder="请输入管理员密码" required></div>
+          <div class="field"><label>管理员密码</label><input type="password" id="adminPw" placeholder="管理员密码" required></div>
           <button class="btn btn-warn geo" type="submit" id="adminBtn">进入管理后台 ↗</button>
           <div class="msg" id="adminMsg"></div>
         </form>
         <div class="notice warn" id="adminNotice" style="display:none"></div>
-        <div class="hint">管理凭据只在服务端内存校验，前端不存储密码。所有管理写操作按角色鉴权；本项目仅限研究与学习。</div>
+        <div class="hint">仅管理员可用。</div>
       </div>
     </section>
   </div>
@@ -266,11 +258,11 @@ async function checkSession(){
   try{
     const d=await (await fetch('/api/auth/session')).json();
     if(d.logged_in&&d.has_local_password){
-      $('#changeHint').textContent='当前已登录本地账号：'+(d.name||'')+'。可直接修改密码。';
+      $('#changeHint').textContent='已登录：'+(d.name||'');
     }else if(d.logged_in){
-      $('#changeHint').textContent='当前为第三方 / 演示身份，无本地密码；请返回对应快捷登录方式。';
+      $('#changeHint').textContent='第三方 / 演示身份无本地密码。';
     }else{
-      $('#changeHint').textContent='尚未登录，请先登录本地账号后再改密。';
+      $('#changeHint').textContent='请先登录本地账号。';
     }
   }catch(e){}
 }
@@ -280,7 +272,7 @@ async function checkSession(){
   try{
     const p=(await (await fetch('/api/auth/providers')).json()).providers;
     if(p.admin?.demo){$('#adminNotice').style.display='block';
-      $('#adminNotice').innerHTML='<b>本机演示凭据：</b>未配置 ADMIN_PASSWORD_HASH，仅本机可用演示管理员密码；正式部署须配置哈希。';}
+      $('#adminNotice').innerHTML='本机演示凭据：未配置 ADMIN_PASSWORD_HASH，当前可用演示密码。';}
     if(p.wechat?.mode==='demo'){$('#wxLogin').title='演示模式：非真实微信登录';}
     if(p.github?.mode==='demo'){$('#ghLogin').title='演示模式：非真实 GitHub 登录';}
   }catch(e){}
@@ -359,7 +351,7 @@ async function quickLogin(kind){
   if(d.mode==='real'){location.href=d.authorize_url;return}
   // 演示：画伪二维码 + 确认按钮
   $('#qrTitle').textContent=(kind==='wx'?'微信':'GitHub')+'演示授权';
-  $('#qrDesc').textContent='演示模式（非真实'+(kind==='wx'?'微信':'GitHub')+'登录）：点击下方按钮模拟扫码确认。';
+  $('#qrDesc').textContent='演示模式，点击下方按钮确认。';
   drawQr('zhiyin-'+kind+'-'+d.state);
   $('#qrConfirm').style.display='block';
   openQr();

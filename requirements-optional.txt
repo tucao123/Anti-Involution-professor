@@ -41,5 +41,9 @@ psycopg[binary]>=3.2
 neo4j>=5.0
 SQLAlchemy>=2.0
 
+# ---- 简历润色 DOCX 模板（上传 / 内存填充导出；未装时入口给明确降级提示）----
+python-docx>=1.1
+mammoth>=1.8
+
 # ---- 可观测（metrics.py 用标准库输出，不强制）----
 prometheus-client>=0.20

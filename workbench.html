@@ -6,7 +6,6 @@
 <meta name="description" content="职引者 ZHIYIN · 决策工作台。给急着面试却不知道投哪儿的应届生，一份能照着做决定的证据清单。">
 <title>职引者 ZHIYIN · 决策工作台</title>
 <link rel="icon" href="data:,">
-<script src="/vendor/html-docx.js"></script>
 <script>
 /* 诊断探针：仅 ?diag=1 时显示。用最保守 ES5 语法，独立于主脚本，
    即便主脚本解析失败也能捕获错误并显示在页面上，无需用户开 F12。 */
@@ -236,6 +235,24 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
 .card.dark .consent b{color:#f5f5f1}
 .card.dark input[type=checkbox]{accent-color:var(--acid)}
 
+/* 模型模式滑动框：左=本机（主题色），右=线上（警示橙），颜色随模式改变 */
+.rp-mode-row{display:flex;gap:16px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.rp-switch{display:inline-flex;align-items:center;gap:8px;border:none;background:none;padding:6px 0;
+  font-size:11px;font-weight:900;color:#aaa;white-space:nowrap}
+.rp-switch-track{position:relative;width:48px;height:24px;border-radius:999px;background:var(--line);border:1px solid var(--line);transition:background .25s,border-color .25s}
+.rp-switch-thumb{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;
+  background:var(--ink);transition:transform .25s,background .25s}
+.rp-switch[aria-checked="false"] .rp-switch-track{background:var(--acid);border-color:var(--acid)}
+.rp-switch[aria-checked="false"] .rp-switch-thumb{background:var(--acid-ink);transform:translateX(0)}
+.rp-switch[aria-checked="false"] .rp-switch-local{color:var(--ink)}
+.rp-switch[aria-checked="true"] .rp-switch-track{background:#ff8a4c;border-color:#ff8a4c}
+.rp-switch[aria-checked="true"] .rp-switch-thumb{background:#fff;transform:translateX(24px)}
+.rp-switch[aria-checked="true"] .rp-switch-api{color:#e2662c}
+#rpModeCard.rp-api{border-color:#ff8a4c}
+.rp-ver{border:1px solid var(--line);background:var(--bg);color:var(--gray);font-size:10px;font-weight:900;
+  padding:5px 10px;letter-spacing:.03em;transition:background .2s,color .2s}
+.rp-ver.on,.rp-ver:hover{background:var(--ink);color:var(--acid);border-color:var(--ink)}
+
 /* 状态标签 */
 .state{display:inline-flex;align-items:center;gap:7px;font-size:10px;font-weight:900;padding:5px 10px;letter-spacing:.04em;border:1px solid}
 .state::before{content:'';width:6px;height:6px;transform:rotate(45deg);display:block}
@@ -422,16 +439,15 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
           <circle cx="100" cy="188" r="10" fill="var(--acid)" stroke="#111" stroke-width="5"/>
         </svg>
       </div>
-      <div class="brand-name">职引者 ZHIYIN<em>ISOMETRIC / 4-MODULE LOOP</em></div>
+      <div class="brand-name">职引者 ZHIYIN</div>
     </div>
     <div class="steps" id="steps">
       <button class="step on" data-go="resume"><span class="num">01</span><span class="lbl">简历润色<span class="sub">Polish</span></span></button>
-      <button class="step" data-go="insight"><span class="num">02</span><span class="lbl">洞察对齐<span class="sub">Insight + 输入解析</span></span></button>
+      <button class="step" data-go="insight"><span class="num">02</span><span class="lbl">洞察对齐<span class="sub">Insight</span></span></button>
       <button class="step" data-go="learning"><span class="num">03</span><span class="lbl">定向学习<span class="sub">Learning</span></span></button>
       <button class="step" data-go="interview"><span class="num">04</span><span class="lbl">模拟面试<span class="sub">Interview</span></span></button>
     </div>
     <div class="rail-foot">
-      <div class="sline">Data Boundary</div>
       <div class="badge" id="apiBadge"><i></i><span>检测本地服务…</span></div>
       <div class="rail-links">
         <a data-go="board">投递看板</a><a data-go="about">说明</a>
@@ -471,39 +487,53 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
       <!-- 01 简历润色 -->
       <section class="view on" id="view-resume">
         <div class="wrap">
-          <div class="eyebrow">01 / 简历润色 · 只改表达，不改事实</div>
-          <h1>把经历写清楚，<br><span class="acid">把缺口留给下一步。</span></h1>
-          <p class="lede">手写或导入旧简历 → 选管理员模板 → 本地模型润色与诊断 → 勾选改写 → 浏览器导出 PDF / DOCX。姓名与联系方式只在本机回填，不发往模型或服务端保存。</p>
-          <div class="card">
-            <div class="meta" style="margin-bottom:12px">① 你的内容</div>
-            <div class="grid2">
-              <div class="field"><label>姓名（仅本地回填）</label><input type="text" id="rpName" placeholder="不发送，仅导出时填入模板"></div>
-              <div class="field"><label>联系方式（仅本地回填）</label><input type="text" id="rpContact" placeholder="手机号 / 邮箱，本机脱敏"></div>
+          <div class="eyebrow">01 / 简历润色</div>
+          <h1>简历润色</h1>
+          <div class="card" id="rpModeCard">
+            <div class="rp-mode-row">
+              <div class="meta" style="margin:0">① 模型模式</div>
+              <button type="button" class="rp-switch" id="rpModeSwitch" role="switch" aria-checked="false" aria-label="模型模式：本机 / 线上">
+                <span class="rp-switch-local">本机</span><span class="rp-switch-track"><span class="rp-switch-thumb"></span></span><span class="rp-switch-api">线上</span>
+              </button>
             </div>
-            <div class="field"><label>目标岗位</label><input type="text" id="rpRole" placeholder="例：数据分析实习生"></div>
-            <div class="field"><label>个人概述</label><textarea id="rpSummary" rows="3" placeholder="一句话说明方向、能力与经历"></textarea></div>
-            <div class="field"><label>经历（一行一条，保留真实动作与结果）</label><textarea id="rpExp" rows="5" placeholder="项目名：做了什么 → 得到什么结果"></textarea></div>
-            <div class="field"><label>技能（逗号分隔）</label><input type="text" id="rpSkills" placeholder="Python, SQL, Excel"></div>
-            <div class="grid2">
-              <div class="field"><label>教育经历</label><input type="text" id="rpEdu" placeholder="学历 / 专业，可留空"></div>
-              <div class="field"><label>项目 / 证书（可留空）</label><input type="text" id="rpExtra" placeholder="项目名称或证书名称"></div>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px">
-              <input type="file" id="rpFile" accept=".txt,.md,text/plain" style="font-size:12px;max-width:230px">
-              <button class="btn btn-ghost geo" id="rpImport" type="button">导入旧简历文本 ↗</button>
-              <button class="btn btn-ghost geo" id="rpFillInsight" type="button">带入洞察页字段 ↗</button>
-              <span class="dim" style="font-size:11px">导入只在本机解析，原文不落盘、不外发。</span>
-            </div>
-            <div id="rpImportBox" style="display:none;margin-top:10px">
-              <textarea id="rpImportText" rows="4" placeholder="粘贴旧简历文字"></textarea>
-              <button class="btn btn-ghost geo" id="rpParse" type="button">本机解析为字段 ↗</button>
-            </div>
+            <div id="rpModelStatus" class="dim" style="font-size:11px;line-height:1.7;margin-top:10px">正在检测模型就绪状态…</div>
+            <label class="consent" id="rpConsentRow" style="margin:8px 0 0;display:none"><input type="checkbox" id="rpConsent"><span>同意发送去标识化正文（不含姓名与联系方式）</span></label>
           </div>
           <div class="card">
-            <div class="meta" style="margin-bottom:12px">② 模板与润色</div>
-            <div class="field"><label>模板（管理员提供）</label><select id="rpTemplate"></select></div>
-            <iframe id="rpPreview" sandbox="" title="模板预览" style="width:100%;height:230px;border:1px solid var(--line);background:#fff"></iframe>
-            <div class="dim" style="margin:10px 0;font-size:11px">预览使用示例数据；模板已禁用脚本与外链资源。</div>
+            <div class="meta" style="margin-bottom:12px">② 填写或解析简历</div>
+            <div class="field"><label>粘贴简历文本</label><textarea id="inText" rows="3" placeholder="粘贴旧简历文字"></textarea></div>
+            <div style="display:flex;gap:12px;align-items:stretch;flex-wrap:wrap;margin-bottom:12px">
+              <input type="file" id="inResume" accept="image/png,image/jpeg,image/webp,image/bmp,.pdf,.docx" style="display:none">
+              <button class="btn btn-ghost geo parse-drop" id="inParse" type="button" title="选择文件或拖放">
+                <span class="pd-main" id="inParseMain">解析 ↗</span>
+                <span class="pd-sub" id="inParseSub">图片 / PDF / DOCX ≤10MB</span>
+                <span class="pd-clear" id="inClearFile" title="清除已选文件" style="display:none">×</span>
+              </button>
+            </div>
+            <div id="inNote" style="font-size:11px;color:var(--gray);margin:-4px 0 12px">仅本机识别</div>
+            <div class="grid2">
+              <div class="field"><label>姓名</label><input type="text" id="rpName" placeholder="姓名"></div>
+              <div class="field"><label>手机号</label><input type="text" id="rpContact" placeholder="手机号"></div>
+              <div class="field"><label>邮箱</label><input type="text" id="rpEmail" placeholder="name@example.com"></div>
+              <div class="field"><label>学校</label><input type="text" id="rpSchool" placeholder="学校"></div>
+              <div class="field"><label>年龄</label><input type="text" id="rpAge" placeholder="22岁"></div>
+              <div class="field"><label>政治面貌</label><input type="text" id="rpPolitics" placeholder="中共预备党员"></div>
+            </div>
+            <div class="field"><label>目标岗位</label><input type="text" id="rpRole" placeholder="例：数据分析实习生"></div>
+            <div class="field"><label>个人概述</label><textarea id="rpSummary" rows="3" placeholder="一句话概述"></textarea></div>
+            <div class="field"><label>工作 / 实习经历（一行一条）</label><textarea id="rpExp" rows="5" placeholder="单位 + 岗位：做了什么，结果如何"></textarea></div>
+            <div class="field"><label>技能（逗号分隔）</label><input type="text" id="rpSkills" placeholder="Python, SQL, Excel"></div>
+            <div class="grid2">
+              <div class="field"><label>教育经历</label><input type="text" id="rpEdu" placeholder="学历 / 专业"></div>
+              <div class="field"><label>证书 / 荣誉（逗号分隔）</label><input type="text" id="rpCerts" placeholder="大学英语四级、校级奖学金"></div>
+            </div>
+            <div class="field"><label>项目经历（一行一条）</label><textarea id="rpProjects" rows="3" placeholder="项目名：技术栈，做了什么，结果"></textarea></div>
+            <div class="dim" style="margin-top:8px;font-size:11px">联系方式只留本机。</div>
+          </div>
+          <div class="card">
+            <div class="meta" style="margin-bottom:12px">③ 润色</div>
+            <div class="dim" id="rpTemplateHint" style="font-size:12px;margin-bottom:10px">默认排版</div>
+            <div class="dim" style="margin:0 0 12px;font-size:11px">默认深度编排，失败自动降级本机。</div>
             <button class="btn btn-acid geo" id="rpRun" type="button">本地模型润色 ↗</button>
             <div id="rpResult"></div>
           </div>
@@ -513,23 +543,11 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
       <!-- 02 洞察对齐 -->
       <section class="view" id="view-insight">
         <div class="wrap">
-          <div class="eyebrow">02 / 洞察对齐 · 结论只在国内样本内</div>
-          <h1>把岗位要求<br><span class="acid">放在证据上比。</span></h1>
-          <p class="lede">粘贴文本或上传文件，本机解析后自动带入字段。不预测薪资、不下判决。</p>
+          <div class="eyebrow">02 / 洞察对齐</div>
+          <h1>洞察对齐</h1>
           <div class="card">
-            <div class="meta" style="margin-bottom:6px">① 解析 → 对齐 → 生成 · 一个框完成</div>
-            <div id="insAutoStatus" class="muted" style="font-size:12px;line-height:1.7;margin:0 0 14px">点「解析」自动填入下方字段，可直接修改。</div>
-            <div class="field"><label>粘贴 JD / 简历文本</label><textarea id="inText" rows="4" placeholder="粘贴简历或岗位职责，再点下方「解析」。"></textarea></div>
-            <div style="display:flex;gap:12px;align-items:stretch;flex-wrap:wrap;margin-bottom:12px">
-              <input type="file" id="inResume" accept="image/png,image/jpeg,image/webp,image/bmp,.pdf,.docx" style="display:none">
-              <button class="btn btn-ghost geo parse-drop" id="inParse" type="button" title="点击选择文件，或直接把文件拖放到这里；有粘贴文本时点击则解析文本">
-                <span class="pd-main" id="inParseMain">解析 ↗ · 点此选文件，或拖放文件至此</span>
-                <span class="pd-sub" id="inParseSub">图片 / PDF / DOCX ≤10MB · 本机识别不外发 · 无文件则解析上方文本</span>
-                <span class="pd-clear" id="inClearFile" title="清除已选文件" style="display:none">×</span>
-              </button>
-            </div>
-            <div id="inNote" style="font-size:11px;color:var(--gray);margin:-4px 0 12px">本机识别 · 不出本机 · 不留存。</div>
-            <div class="meta" style="margin:14px 0 12px">解析结果 · 可编辑</div>
+            <div class="meta" style="margin-bottom:12px">岗位信息</div>
+            <div id="insAutoStatus" class="muted" style="font-size:12px;line-height:1.7;margin:0 0 14px"></div>
             <div class="grid2">
               <div class="field"><label>求职意向</label><input type="text" id="insTargetRole" placeholder="例：数据分析师"></div>
               <div class="field"><label>薪资意向</label><input type="text" id="insSalary" placeholder="例：8k–10k；可不填"></div>
@@ -543,21 +561,21 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
               <div class="field"><label>证书</label><input type="text" id="insCerts" placeholder="例：ACP 认证、CET-4"></div>
               <div class="field"><label>荣誉 / 奖项</label><input type="text" id="insHonors" placeholder="例：校级一等奖学金"></div>
             </div>
-            <div class="field"><label>项目 / 实习经历</label><textarea id="insResume" rows="3" placeholder="例：用户行为分析看板，做数据清洗与 SQL 建模，产出 3 张图表。"></textarea></div>
-            <div class="field"><label>目标 JD（空行分隔，可填）</label><textarea id="insJds" rows="3" placeholder="留空则只用国内样本看技能出现率。"></textarea></div>
-            <div class="dim" style="font-size:11px;line-height:1.7;border:none;padding:6px 0;margin:2px 0 8px"><b>说明</b><span id="insParseNote">身份信息已剔除不留存；字段均可修改，改完重新生成。</span></div>
+            <div class="field"><label>项目 / 实习经历</label><textarea id="insResume" rows="3" placeholder="例：数据看板，SQL 建模，产出 3 张图表"></textarea></div>
+            <div class="field"><label>目标 JD（可留空）</label><textarea id="insJds" rows="3" placeholder="空行分隔多个 JD"></textarea></div>
+            <div class="dim" style="font-size:11px;line-height:1.7;border:none;padding:6px 0;margin:2px 0 8px"><span id="insParseNote"></span></div>
             <label class="consent"><input type="checkbox" id="insAck"><span><b>不发送原文 / 隐私，不预测薪资 / 录用</b>。</span></label>
             <button class="btn btn-acid geo" id="insRun" style="width:100%">生成洞察与缺口清单 ↗</button>
             <button class="btn btn-ghost geo" id="inSaveMat" type="button" style="margin-top:10px">存入本机材料库</button>
           </div>
           <div id="insResult"></div>
           <div class="card">
-            <div class="meta" style="margin-bottom:14px">本机材料库 · 只存浏览器，不进向量库</div>
+            <div class="meta" style="margin-bottom:14px">本机材料库</div>
             <div class="grid2">
               <div class="field"><label>标题</label><input type="text" id="mTitle" placeholder="例：某数据岗 JD"></div>
               <div class="field"><label>标签</label><input type="text" id="mTag" placeholder="例：JD / 项目 / 面试素材"></div>
             </div>
-            <div class="field"><label>内容</label><textarea id="mText" rows="4" placeholder="粘贴内容；含手机号邮箱也没关系，只存在本机。"></textarea></div>
+            <div class="field"><label>内容</label><textarea id="mText" rows="4" placeholder="粘贴内容"></textarea></div>
             <button class="btn btn-ink geo" id="mAdd">保存到本机材料库 ↗</button>
             <div class="field" style="margin-top:22px"><label>搜索本机材料</label><input type="text" id="mSearch" placeholder="按标题 / 标签 / 内容搜索"></div>
             <div id="mList"></div>
@@ -568,12 +586,11 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
       <!-- 02 定向学习 -->
       <section class="view" id="view-learning">
         <div class="wrap">
-          <div class="eyebrow">03 / 定向学习 · 岗位匹配的技术栈方向</div>
-          <h1>先学什么、再学什么，<br><span class="acid">一眼看清顺序。</span></h1>
-          <p class="lede">按岗位信息匹配，给出从上到下的技术栈学习路径和官方文档链接；可并行的放在同一行，只给方向与顺序，不承诺周期与具体产出。</p>
+          <div class="eyebrow">03 / 定向学习</div>
+          <h1>定向学习</h1>
           <div class="card">
-            <p id="lrSource" style="font-size:12px;color:var(--gray);line-height:1.7;margin:0 0 14px">补学清单可留空：按求职意向 / 技能 / 经历给方向；技术栈方向可手动补充。做过「洞察对齐」会自动带入。</p>
-            <div class="field"><label>补学清单（可留空）</label><input type="text" id="lrGaps" placeholder="由「洞察对齐」自动填入，或手动填写技术栈"></div>
+            <p id="lrSource" style="font-size:12px;color:var(--gray);line-height:1.7;margin:0 0 14px"></p>
+            <div class="field"><label>补学清单（可留空）</label><input type="text" id="lrGaps" placeholder="技术栈，逗号分隔"></div>
             <div class="field"><label>目标岗位</label><input type="text" id="lrGoal" placeholder="例：数据分析实习"></div>
             <button class="btn btn-ink geo" id="lrGen">生成技术栈学习方向 ↗</button>
           </div>
@@ -584,11 +601,10 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
       <!-- 03 模拟面试 -->
       <section class="view" id="view-interview">
         <div class="wrap">
-          <div class="eyebrow">04 / 模拟面试 · 四阶段固定流程</div>
-          <h1>自我介绍 → 项目追问<br><span class="acid">→ 压力面 → 反问。</span></h1>
-          <p class="lede">四阶段逐题反馈；评分只依据你的原话，不替你编经历。</p>
+          <div class="eyebrow">04 / 模拟面试</div>
+          <h1>模拟面试</h1>
           <div class="card dark">
-            <div class="meta" style="margin-bottom:14px">SETUP / 面试配置</div>
+            <div class="meta" style="margin-bottom:14px">面试配置</div>
             <div class="grid2">
               <div class="field"><label>目标岗位</label><input type="text" id="ivRole" placeholder="例：数据分析实习生"></div>
               <div class="field"><label>模式</label>
@@ -598,8 +614,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
                 </div>
               </div>
             </div>
-            <div class="field"><label>你的真实项目（≥10 字）</label><textarea id="ivProj" rows="3" placeholder="例：我用 Python 做过销售数据分析，把三个月订单按区域汇总成看板。"></textarea></div>
-            <p id="ivAutoNote" style="font-size:11px;color:#b8b8b0;line-height:1.7;margin:-6px 0 14px">解析出的项目即你的真实项目，已带入并直接用于出题；可手动修改或补充。</p>
+            <div class="field"><label>你的真实项目（≥10 字）</label><textarea id="ivProj" rows="3" placeholder="做过什么项目，结果如何"></textarea></div>
+            <p id="ivAutoNote" style="font-size:11px;color:#b8b8b0;line-height:1.7;margin:-6px 0 14px">解析出的项目已带入，可修改。</p>
             <label class="consent"><input type="checkbox" id="ivAck"><span><b>反馈只引用原话、不承诺录用</b>。</span></label>
             <button class="btn btn-acid geo" id="ivStart">开始面试 ↗</button>
           </div>
@@ -614,29 +630,24 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
       <!-- 说明 -->
       <section class="view" id="view-about">
         <div class="wrap">
-          <div class="eyebrow">About / 功能地图</div>
-          <h1>能核对的账，<br><span class="acid">才敢让你照着做。</span></h1>
+          <div class="eyebrow">说明</div>
+          <h1>功能地图</h1>
           <div class="card">
             <div class="meta" style="margin-bottom:14px">功能地图</div>
             <p style="font-size:13px;line-height:2">
-              ① <b>洞察对齐</b>：粘贴 / 上传 → 本机解析 → 自动带入<br>
-              ② <b>定向学习</b>：从上到下的学习路径 + 官方文档链接<br>
-              ③ <b>模拟面试</b>：四阶段逐题反馈<br>
-              <b>AI 辅导</b>：右下按钮召唤，会话只在内存<br>
-              <b>个人中心</b>：脱敏 / 加密 / 撤回 / 审计说明<br>
-              <b>管理后台</b>：向量库检索 / 入库 / 删除（仅管理员）
+              ① 简历润色　② 洞察对齐　③ 定向学习　④ 模拟面试<br>
+              AI 辅导 · 投递看板 · 个人中心 · 管理后台
             </p>
           </div>
-          <div class="card"><p style="font-size:13px;line-height:1.8">自带文本仅本次请求内存处理，零落盘、零外发；看板与材料只存浏览器。</p></div>
+          <div class="card"><p style="font-size:13px;line-height:1.8">文本仅本次处理；看板与材料只存浏览器。</p></div>
         </div>
       </section>
 
       <!-- 个人中心 -->
       <section class="view" id="view-profile">
         <div class="wrap">
-          <div class="eyebrow">个人中心 / Profile</div>
-          <h1>这是你的<br><span class="acid">工作台。</span></h1>
-          <p class="lede">登录态只区分「个人 / 管理员」角色；数据只存本机。</p>
+          <div class="eyebrow">个人中心</div>
+          <h1>个人中心</h1>
           <div class="card dark">
             <div class="meta" style="margin-bottom:16px">当前身份</div>
             <div class="dim" style="color:#c9c9c3;border-color:#2a2a2a"><b>登录方式</b><span id="pfLogin">读取中…</span></div>
@@ -648,8 +659,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
             <div id="pfSocialTip" style="font-size:11px;color:#8d8d88;margin-top:10px;line-height:1.6"></div>
           </div>
           <div class="card">
-            <div class="meta" style="margin-bottom:14px">大模型 API · 由你选择（仅本人可读）</div>
-            <p style="font-size:12px;line-height:1.8;color:var(--gray);margin:0 0 14px">密钥加密存服务端、按身份隔离；留空用服务端兜底。向量模型为本地 BGE，不在此配置。</p>
+            <div class="meta" style="margin-bottom:14px">大模型 API</div>
+            <p style="font-size:12px;line-height:1.8;color:var(--gray);margin:0 0 14px">留空使用服务端默认。</p>
             <div id="pfLlmNeedLogin" style="display:none;font-size:12px;color:#b00;margin-bottom:10px">请先登录，再配置个人大模型 API。</div>
             <div id="pfLlmBody">
               <div class="grid2">
@@ -662,8 +673,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
                 </select></div>
                 <div class="field"><label>模型名</label><input type="text" id="pfLlmModel" placeholder="留空用厂商默认模型"></div>
               </div>
-              <div class="field"><label>接口地址（OpenAI 兼容，须 https）</label><input type="text" id="pfLlmBase" placeholder="留空用厂商默认地址；自定义端点必填"></div>
-              <div class="field"><label>API key（仅保存加密后的密文）</label><input type="password" id="pfLlmKey" placeholder="sk-…" autocomplete="off"></div>
+              <div class="field"><label>接口地址</label><input type="text" id="pfLlmBase" placeholder="https://…"></div>
+              <div class="field"><label>API key</label><input type="password" id="pfLlmKey" placeholder="sk-…" autocomplete="off"></div>
               <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
                 <button class="btn btn-ink geo" id="pfLlmSave" type="button">保存我的 API ↗</button>
                 <button class="btn btn-ghost geo" id="pfLlmTest" type="button">测试连通 ↗</button>
@@ -674,30 +685,29 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
             </div>
           </div>
           <h2 style="margin-top:38px">用户须知</h2>
-          <p class="lede" style="margin-bottom:24px">脱敏 / 加密 / 撤回 / 审计；知识仅管理员提供，不访问第三方页面。</p>
           <div class="card dark">
-            <div class="meta" style="margin-bottom:16px">四条边界</div>
-            <div class="dim" style="color:#c9c9c3;border-color:#2a2a2a"><b>样本内</b>不给市场级结论，洞察均标注样本范围。</div>
-            <div class="dim" style="color:#c9c9c3;border-color:#2a2a2a"><b>不出本机</b>用户材料默认不保存；保存 / 外发需单独确认。</div>
-            <div class="dim" style="color:#c9c9c3;border-color:#2a2a2a"><b>不爬取</b>已移除自动爬取 / 截图执行体；知识由管理员提供。</div>
-            <div class="dim" style="color:#c9c9c3;border-color:#2a2a2a"><b>不制造焦虑</b>不承诺录用、不预测薪资。</div>
+            <div class="meta" style="margin-bottom:16px">边界</div>
+            <div class="dim" style="color:#c9c9c3;border-color:#2a2a2a"><b>样本内</b>只给样本范围结论。</div>
+            <div class="dim" style="color:#c9c9c3;border-color:#2a2a2a"><b>不出本机</b>材料默认不保存。</div>
+            <div class="dim" style="color:#c9c9c3;border-color:#2a2a2a"><b>不爬取</b>知识由管理员提供。</div>
+            <div class="dim" style="color:#c9c9c3;border-color:#2a2a2a"><b>不预测</b>不承诺录用与薪资。</div>
           </div>
           <div class="card"><div class="meta" style="margin-bottom:12px">服务端隐私状态 / 审计链</div><div id="pvStatus" style="font-size:12px;line-height:1.8;color:var(--gray)">读取中…</div></div>
           <div class="card">
-            <div class="meta" style="margin-bottom:14px">加密存储演示 · 原文不落盘</div>
+            <div class="meta" style="margin-bottom:14px">加密存储演示</div>
             <div class="grid2">
               <div class="field"><label>字段类型</label><input type="text" id="pvField" value="phone" placeholder="name / phone / email / id_card"></div>
-              <div class="field"><label>值（仅用于演示加密与撤回）</label><input type="text" id="pvValue" placeholder="仅演示，请勿填真实信息"></div>
+              <div class="field"><label>值</label><input type="text" id="pvValue" placeholder="请勿填真实信息"></div>
             </div>
             <button class="btn btn-ink geo" id="pvStore">加密存储 ↗</button>
-            <div class="field" style="margin-top:18px"><label>按记录 id 删除 / 撤回</label><input type="text" id="pvDelId" placeholder="填入存储返回的 record id"></div>
+            <div class="field" style="margin-top:18px"><label>按 id 删除</label><input type="text" id="pvDelId" placeholder="record id"></div>
             <button class="btn btn-ghost geo" id="pvDelete">删除这条记录 ↗</button>
             <div id="pvMsg" style="font-size:12px;color:#b00;margin-top:12px;white-space:pre-wrap"></div>
           </div>
-          <div class="card"><p style="font-size:13px;line-height:1.8">本项目仅用于研究与学习，不得用于任何商业行为；该条款对全部数据链路统一适用，不构成任何合规豁免。</p></div>
+          <div class="card"><p style="font-size:13px;line-height:1.8">仅用于研究与学习，不得用于商业行为。</p></div>
           <div class="card">
             <div class="meta" style="margin-bottom:14px">本机数据</div>
-            <p style="font-size:13px;line-height:1.9">投递看板 <b id="pfBoard">0</b> 条 · 材料库 <b id="pfMat">0</b> 条，只存当前浏览器，清理站点数据即消失。</p>
+            <p style="font-size:13px;line-height:1.9">看板 <b id="pfBoard">0</b> 条 · 材料 <b id="pfMat">0</b> 条（仅存本机）。</p>
             <button class="btn btn-ghost geo" id="pfClear" style="margin-top:8px">清空本机看板与材料</button>
           </div>
         </div>
@@ -706,12 +716,11 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
       <!-- 管理后台 -->
       <section class="view" id="view-admin">
         <div class="wrap">
-          <div class="eyebrow">管理后台 / Administrator · 仅管理员</div>
-          <h1>向量库检索与管理，<br><span class="acid">在这里核对。</span></h1>
-          <p class="lede">仅管理员可用；文本 / CSV 经脱敏切片写入 Qdrant，位图不落盘。</p>
+          <div class="eyebrow">管理后台</div>
+          <h1>管理后台</h1>
           <div id="adminDenied" class="card dark" style="display:none">
             <div class="meta" style="color:#e0a800">权限不足</div>
-            <p style="font-size:13px;line-height:1.8;color:#c9c9c3;margin-top:10px">当前身份不是管理员，无法查看管理面板。请退出后用管理员密码登录。</p>
+            <p style="font-size:13px;line-height:1.8;color:#c9c9c3;margin-top:10px">需要管理员权限，请用管理员账号登录。</p>
           </div>
           <div id="adminBody">
             <div class="card">
@@ -724,7 +733,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
             </div>
 
             <div class="card">
-              <div class="meta" style="margin-bottom:14px">① 向量库检索（管理员核对） · 稀疏 + 稠密，稠密走 Qdrant</div>
+              <div class="meta" style="margin-bottom:14px">① 向量库检索</div>
               <div class="field"><label>检索词</label><input type="text" id="libQ" placeholder="例：Python 数据分析 RAG"></div>
               <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
                 <button class="btn btn-ink geo" id="libRun">混合检索 ↗</button>
@@ -735,7 +744,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
             </div>
 
             <div class="card">
-              <div class="meta" style="margin-bottom:14px">② 知识来源 · 文本 / 截图本地 OCR / CSV / 面试素材</div>
+              <div class="meta" style="margin-bottom:14px">② 知识入库</div>
               <div class="field">
                 <label>条目标题</label>
                 <input type="text" id="kbTitle" placeholder="例：AI 应用工程师 · 岗位知识" maxlength="80">
@@ -753,9 +762,9 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
                 <button class="btn btn-ghost geo" id="kbCsvBtn" type="button">解析 CSV ↗</button>
                 <span id="kbOcrNote" style="font-size:11px;color:var(--gray)">图片 ≤ 8MB · CSV ≤ 2MB · 本地解析</span>
               </div>
-              <label class="consent"><input type="checkbox" id="kbInterview"><span><b>作为面试素材入库</b>：保留 STAR 案例全文（仍强制脱敏）。</span></label>
-              <label class="consent"><input type="checkbox" id="kbAck"><span>我确认内容由我提供、有权使用；<b>个人信息先脱敏，不用于画像或商业行为</b>。</span></label>
-              <button class="btn btn-acid geo" id="kbIngest" type="button">脱敏切片 → 向量化入库 Qdrant ↗</button>
+              <label class="consent"><input type="checkbox" id="kbInterview"><span>作为面试素材入库</span></label>
+              <label class="consent"><input type="checkbox" id="kbAck"><span>确认有权使用，信息先脱敏</span></label>
+              <button class="btn btn-acid geo" id="kbIngest" type="button">入库 Qdrant ↗</button>
               <div class="msg" id="kbMsg" style="font-size:12px;color:#b00;margin-top:12px;white-space:pre-wrap"></div>
               <div id="kbResult" style="font-size:12px;line-height:1.8;color:var(--gray);margin-top:12px"></div>
             </div>
@@ -772,25 +781,45 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
             </div>
 
             <div class="card">
-              <div class="meta" style="margin-bottom:12px">④ 简历润色模板（管理员提供，用户不可自建）</div>
+              <div class="meta" style="margin-bottom:12px">④ 默认排版模板</div>
               <div id="adTemplates" style="font-size:12px;line-height:1.8;color:var(--gray);margin-bottom:14px">读取中…</div>
-              <div class="grid2">
-                <div class="field"><label>模板 id（小写字母 / 数字 / _-）</label><input type="text" id="tplId" placeholder="classic_blue_2026"></div>
-                <div class="field"><label>名称</label><input type="text" id="tplName" placeholder="经典蓝 · 一页"></div>
-              </div>
-              <div class="field"><label>说明</label><input type="text" id="tplDesc" placeholder="适合应届生，单页紧凑"></div>
-              <div class="field"><label>字段 slots（模板实际用到的字段）</label>
-                <div id="tplSlots" style="display:flex;flex-wrap:wrap;gap:8px 14px;font-size:12px"></div>
-              </div>
-              <div class="field"><label>模板 HTML（仅 HTML + CSS；禁脚本 / 事件 / 外链）</label>
-                <textarea id="tplHtml" rows="8" placeholder="<html><body><h1>{{name}}</h1><p>{{summary}}</p></body></html>"></textarea>
+              <div class="field"><label>名称</label><input type="text" id="tplName" placeholder="默认排版"></div>
+              <div class="field"><label>说明</label><input type="text" id="tplDesc" placeholder="由真实简历转换，事实已占位符化"></div>
+              <div class="dim" id="tplSlotsView" style="margin-bottom:12px;font-size:11px">自动识别占位符；id 固定 default，上传即覆盖。</div>
+              <div class="field"><label>DOCX 模板（≤ 5 MiB）</label>
+                <input type="file" id="tplFile" accept=".docx" style="font-size:12px;max-width:320px">
               </div>
               <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
                 <label class="consent" style="margin:0"><input type="checkbox" id="tplEnabled" checked><span>启用</span></label>
-                <button class="btn btn-acid geo" id="tplSave" type="button">保存模板 ↗</button>
-                <button class="btn btn-ghost geo" id="tplPreview" type="button">预览示例 ↗</button>
+                <button class="btn btn-acid geo" id="tplUpload" type="button">上传并替换默认模板 ↗</button>
                 <span class="dim" id="tplMsg" style="font-size:11px;color:#b00"></span>
               </div>
+            </div>
+
+            <div class="card">
+              <div class="meta" style="margin-bottom:12px">⑤ 表达范式</div>
+              <div id="adPhrases" style="font-size:12px;line-height:1.8;color:var(--gray);margin-bottom:14px">读取中…</div>
+              <div style="margin-bottom:10px"><button class="btn btn-ghost geo" id="phExtract" type="button">从默认模板提取话术 ↗</button><span class="dim" id="phExtractMsg" style="font-size:11px;margin-left:8px"></span></div>
+              <div id="phCandidates" style="font-size:12px;line-height:1.7;margin-bottom:14px"></div>
+              <div class="grid2">
+                <div class="field"><label>卡片 id（小写字母 / 数字 / _-）</label><input type="text" id="phId" placeholder="my_quant_01"></div>
+                <div class="field"><label>类型</label><select id="phType">
+                  <option value="quant_result">可核对成果</option>
+                  <option value="project_challenge">项目难点与解法</option>
+                  <option value="skill_application">技术栈落地</option>
+                  <option value="responsibility">职责动作</option>
+                </select></div>
+              </div>
+              <div class="field"><label>标签（逗号分隔）</label><input type="text" id="phTags" placeholder="成果, 提升, 效率"></div>
+              <div class="field"><label>句式骨架（〔〕为槽位）</label><textarea id="phPattern" rows="3" placeholder="负责〔模块〕的〔动作〕，通过〔方法〕，使〔指标〕改善至〔结果〕"></textarea></div>
+              <div class="field"><label>备注</label><input type="text" id="phNote" placeholder="仅在有可核对基线时使用"></div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+                <label class="consent" style="margin:0"><input type="checkbox" id="phEnabled" checked><span>启用</span></label>
+                <button class="btn btn-acid geo" id="phSave" type="button">保存卡片 ↗</button>
+                <button class="btn btn-ghost geo" id="phReset" type="button">清空表单</button>
+                <span class="dim" id="phMsg" style="font-size:11px;color:#b00"></span>
+              </div>
+              <div class="dim" style="margin-top:10px;font-size:11px">内置卡只能停用；骨架禁止数字与专名。</div>
             </div>
           </div>
         </div>
@@ -798,7 +827,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
 
     </div>
     <div class="actionbar">
-      <div class="hint" id="hint"><b>提示</b> · 从「简历润色」开始。</div>
+      <div class="hint" id="hint">从「简历润色」开始。</div>
       <div class="bar-actions">
         <button class="btn btn-ghost geo" id="prevBtn">← 上一步</button>
         <button class="btn btn-acid geo" id="nextBtn">下一步 →</button>
@@ -812,14 +841,14 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
 <aside class="coach-drawer" id="coachDrawer" aria-label="AI 辅导">
   <div class="cd-head" id="cdHead" title="按住标题栏可拖动面板">
     <span class="cd-grip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
-    <div class="t">AI 辅导 · 随时问<em>可拖动 · 会话只在内存</em></div>
+    <div class="t">AI 辅导<em>会话仅在内存</em></div>
     <button class="cd-close" id="coachClose" aria-label="关闭 AI 辅导">×</button>
   </div>
   <div class="cd-log" id="coachLog">
-    <div class="empty">发第一句话开始。不需要提供姓名 / 手机号 / 学校。</div>
+    <div class="empty">发一句话开始。</div>
   </div>
   <div class="cd-foot">
-    <textarea id="coachMsg" rows="2" placeholder="例：技术面自我介绍该怎么组织？"></textarea>
+    <textarea id="coachMsg" rows="2" placeholder="输入你的问题"></textarea>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
       <button class="btn btn-ink geo" id="coachSend">发送 ↗</button>
       <button class="btn btn-ghost geo" id="coachClear">清除会话</button>
@@ -841,17 +870,17 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const ORDER=['resume','insight','learning','interview'];
 const EXTRA=['board','about','profile','admin'];
-const NAME={resume:'01 — 简历润色',insight:'02 — 洞察对齐（含输入解析）',learning:'03 — 定向学习',
+const NAME={resume:'01 — 简历润色',insight:'02 — 洞察对齐',learning:'03 — 定向学习',
   interview:'04 — 模拟面试',
-  board:'投递看板',about:'说明 — 数据边界',profile:'个人中心',admin:'管理后台 — 仅管理员'};
-const HINT={resume:'<b>提示</b> · 姓名 / 联系方式仅本机回填；发送给本地模型的字段先脱敏，PDF / DOCX 在浏览器导出。',
-  insight:'<b>提示</b> · 粘贴文本或上传文件后点「解析」，由本机模型识别岗位字段；数值只来自国内样本，不预测薪资。',
-  learning:'<b>提示</b> · 按岗位样本匹配技术栈路径：从上到下推进，可并行项共行；官方文档由固定字典给出，进度只存本机。',
-  interview:'<b>提示</b> · 解析出的真实项目直接用于出题与反馈；向量库素材作参考，评分只引用原话。',
-  board:'<b>提示</b> · 只存本机浏览器。',
-  about:'<b>提示</b> · 仅限研究与学习，不得用于商业行为。',
-  profile:'<b>提示</b> · 用户须知 / 大模型 API / 业务数据都在这里。',
-  admin:'<b>提示</b> · 写操作按管理员角色鉴权。'};
+  board:'投递看板',about:'说明',profile:'个人中心',admin:'管理后台'};
+const HINT={resume:'解析 → 润色 → 导出 DOCX。',
+  insight:'填写岗位信息，点「生成洞察与缺口清单」。',
+  learning:'勾选表示已学完，进度只存本机。',
+  interview:'逐题作答，反馈只依据你的原话。',
+  board:'仅存本机。',
+  about:'仅用于研究与学习。',
+  profile:'账号、API 与隐私设置。',
+  admin:'仅管理员可用。'};
 let view='resume', animating=false, API_OK=false, SESSION={logged_in:false,role:null,name:'',demo:false};
 const LS={board:'zhiyin.jtbd.board',mat:'zhiyin.jtbd.materials',learn:'zhiyin.jtbd.learning',polish:'zhiyin.jtbd.polish'};
 
@@ -907,7 +936,7 @@ function studyPriority(name,demand){
 }
 async function api(path,body){
   const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
-  const d=await r.json(); if(!r.ok||d.ok===false){const e=new Error(d.message||d.error||('HTTP '+r.status));e.code=d.error||'';throw e}return d;
+  const d=await r.json(); if(!r.ok||d.ok===false){const e=new Error(d.message||d.error||('HTTP '+r.status));e.code=d.error||'';e.data=d;throw e}return d;
 }
 async function getJson(path){try{const r=await fetch(path);return await r.json()}catch(e){return{error:String(e)}}}
 function go(id){
@@ -918,7 +947,7 @@ function go(id){
     $$('.step').forEach(s=>{const g=s.dataset.go;s.classList.toggle('on',g===id);
       s.classList.toggle('done',ORDER.indexOf(g)<ORDER.indexOf(id)&&ORDER.indexOf(id)>=0);});
     if(id==='admin')renderAdmin();
-    if(id==='resume')loadPolishTemplates();
+    if(id==='resume'){loadPolishTemplates();loadResumeModelStatus()}
     if(id==='profile'){renderProfile();renderPrivacy()}
     if(id==='board')drawBoard();if(id==='insight')drawMat();
     location.hash=id;}
@@ -934,23 +963,60 @@ $('#nextBtn').onclick=()=>go(ORDER[Math.min(ORDER.length-1,ORDER.indexOf(view)+1
 async function checkApi(){
   try{const r=await fetch('/api/jtbd/status');const d=await r.json();API_OK=!!d.ok;
     const b=$('#apiBadge');b.classList.toggle('live',API_OK);
-    b.querySelector('span').textContent=API_OK?'本地规则引擎已就绪':'离线：请用 python server.py 启动服务';
-  }catch(e){$('#apiBadge span').textContent='离线：请用 python server.py 启动服务'}
+    b.querySelector('span').textContent=API_OK?'服务已就绪':'服务离线';
+  }catch(e){$('#apiBadge span').textContent='服务离线'}
 }
 
 /* ---- 01 简历润色：本机脱敏 → 本地模型润色 → 浏览器导出 ---- */
-const RP_SLOTS=['name','target_role','contact','summary','education','experiences','skills','projects','certificates'];
+const RP_MAX_VERSIONS=3; // 只保留最近 3 版可回退，避免快照无限堆积
 const RP=(()=>{const v=(()=>{try{return JSON.parse(localStorage.getItem(LS.polish)||'{}')}catch(e){return{}}})();
-  return {templates:[],version:typeof v.version==='number'?v.version:-1,versions:v.versions||[],diagnostics:[]}})();
-function rpSave(){try{localStorage.setItem(LS.polish,JSON.stringify({versions:RP.versions.slice(-8),version:RP.version}))}catch(e){}}
+  // layoutPlan 只存内存，不写 localStorage（计划含润色文本，隐私口径与润色结果一致）
+  const versions=(v.versions||[]).slice(-RP_MAX_VERSIONS), saved=typeof v.version==='number'?v.version:-1;
+  return {templates:[],version:saved>=0&&saved<versions.length?saved:versions.length-1,
+    versionBase:typeof v.versionBase==='number'?v.versionBase:0,
+    versions:versions,diagnostics:[],layoutPlan:null,layoutStatus:'shadow'}})();
+function rpSave(){try{localStorage.setItem(LS.polish,JSON.stringify({versions:RP.versions.slice(-RP_MAX_VERSIONS),version:RP.version,versionBase:RP.versionBase}))}catch(e){}}
+/* 模型模式：滑动框在内存里选择，默认本机；线上失败一律自动降级本机（不再勾选） */
+const RP_MODE={api:false,local:false};
+function rpMode(){const sw=$('#rpModeSwitch');return sw&&sw.getAttribute('aria-checked')==='true'?'api':'local'}
+function rpModeOpts(){return {model_mode:rpMode(),
+  outbound_consent:!!($('#rpConsent')&&$('#rpConsent').checked),
+  auto_fallback:true};}
+function rpRunLabel(){return rpMode()==='api'?'线上润色（失败自动降级本机）↗':'本机模型润色 ↗'}
+function rpSyncModeUI(){const api=rpMode()==='api', row=$('#rpConsentRow');
+  if(row)row.style.display=api?'':'none';
+  const card=$('#rpModeCard');if(card)card.classList.toggle('rp-api',api);
+  const run=$('#rpRun');if(run)run.textContent=rpRunLabel();}
+async function loadResumeModelStatus(){try{
+  const d=await getJson('/api/resume/model-status');
+  RP_MODE.api=!!(d.api&&d.api.configured);RP_MODE.local=!!(d.local&&d.local.ready);
+  const cred=d.api&&d.api.credential;
+  const apiText=cred==='owner'?('线上就绪 · '+esc(d.api.note||'项目方 API')+(d.api.model?' '+esc(String(d.api.model)):'')):
+    cred==='user'?('线上就绪 · '+esc(d.api.note||'你的个人 API')+(d.api.model?' '+esc(String(d.api.model)):'')):
+    '线上未配置';
+  const localText=RP_MODE.local?'本机就绪':('本机未就绪：'+esc(d.local&&d.local.reason||'请启动 Ollama'));
+  const el=$('#rpModelStatus');if(el)el.innerHTML=apiText+'<br>'+localText;
+  rpSyncModeUI();
+}catch(e){const el=$('#rpModelStatus');if(el)el.textContent='模型状态检测失败：'+(e&&e.message||'unknown')}}
+(function(){const sw=$('#rpModeSwitch');if(!sw)return;
+  sw.onclick=()=>{sw.setAttribute('aria-checked',sw.getAttribute('aria-checked')==='true'?'false':'true');
+    rpSyncModeUI();toast(rpMode()==='api'?'已切到线上（失败自动降级本机）':'已切到本机')};
+})();
+const rpLines=s=>String(s||'').split(/[\n；;]+/).map(x=>x.trim()).filter(Boolean);
 function rpFields(){return {
   name:$('#rpName').value.trim(), contact:$('#rpContact').value.trim(), role:$('#rpRole').value.trim(),
+  email:$('#rpEmail')?$('#rpEmail').value.trim():'', school:$('#rpSchool')?$('#rpSchool').value.trim():'',
+  age:$('#rpAge')?$('#rpAge').value.trim():'', politics:$('#rpPolitics')?$('#rpPolitics').value.trim():'',
   summary:$('#rpSummary').value.trim(),
-  experiences:($('#rpExp').value||'').split(/\n+/).map(s=>s.trim()).filter(Boolean),
-  skills:$('#rpSkills').value.trim(), education:$('#rpEdu').value.trim(), extra:$('#rpExtra').value.trim()};}
+  experiences:rpLines($('#rpExp').value), skills:$('#rpSkills').value.trim(),
+  education:$('#rpEdu').value.trim(), extra:$('#rpCerts').value.trim(),
+  projects:rpLines($('#rpProjects').value)};}
 function rpFill(f){const set=(id,v)=>{const el=$('#'+id);if(el)el.value=v||''};
-  set('rpName',f.name);set('rpContact',f.contact);set('rpRole',f.role);set('rpSummary',f.summary);
-  set('rpExp',(f.experiences||[]).join('\n'));set('rpSkills',f.skills);set('rpEdu',f.education);set('rpExtra',f.extra);rpPreview(true);}
+  set('rpName',f.name);set('rpContact',f.phone||f.contact);set('rpEmail',f.email);
+  set('rpSchool',f.school);set('rpAge',f.age);set('rpPolitics',f.politics);
+  set('rpRole',f.role);set('rpSummary',f.summary);
+  set('rpExp',(f.experiences||[]).join('\n'));set('rpSkills',f.skills);set('rpEdu',f.education);
+  set('rpCerts',f.certificates||f.extra||'');set('rpProjects',(f.projects||[]).join('\n'));}
 function rpRedact(f){const sub=v=>{let s=String(v||'');
     if(f.name)s=s.split(f.name).join('某人');
     if(f.contact)s=s.split(f.contact).join('[联系方式已脱敏]');
@@ -958,91 +1024,109 @@ function rpRedact(f){const sub=v=>{let s=String(v||'');
       .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,'[邮箱已脱敏]')
       .replace(/\d{17}[\dXx]/g,'[证件号已脱敏]')};
   return {target_role:sub(f.role).slice(0,80),summary:sub(f.summary).slice(0,1200),
-    experiences:f.experiences.map(sub).slice(0,12),skills:sub(f.skills).slice(0,800)};}
-function rpTemplate(){return RP.templates[Number($('#rpTemplate').value)]||null}
-function rpFillHtml(html,f,sample){const map={
-    name:sample?'示例姓名':(f.name||'某人'),target_role:f.role||'目标岗位',
-    contact:sample?'138****0000':(f.contact||''),summary:f.summary||'（待补充个人概述）',
-    education:f.education||'',skills:f.skills||'',projects:f.extra||'',certificates:'',
-    experiences:'<ul>'+(f.experiences.length?f.experiences.map(x=>'<li>'+esc(x)+'</li>').join(''):'<li>（待补充经历）</li>')+'</ul>'};
-  return String(html||'').replace(/{{\s*([A-Za-z_]+)\s*}}/g,(m,k)=>k in map?String(map[k]):'');}
-function rpPreview(sample){const t=rpTemplate();
-  $('#rpPreview').srcdoc=t?rpFillHtml(t.html,rpFields(),sample):'<p style="font:12px sans-serif;padding:16px">暂无可用模板</p>';}
-async function loadPolishTemplates(){const r=await getJson('/api/resume-templates');RP.templates=(r&&r.templates)||[];
-  $('#rpTemplate').innerHTML=RP.templates.length?RP.templates.map((t,i)=>'<option value="'+i+'">'+esc(t.meta.name)+'</option>').join(''):'<option value="">暂无模板（请联系管理员）</option>';
-  rpPreview(true);}
-$('#rpTemplate').onchange=()=>rpPreview(true);
-$('#rpImport').onclick=()=>{$('#rpImportBox').style.display='block';$('#rpImportText').focus()};
-$('#rpFile').onchange=async()=>{const f=$('#rpFile').files[0];if(!f)return;
-  $('#rpImportText').value=(await f.text()).slice(0,12000);$('#rpImportBox').style.display='block';};
-$('#rpParse').onclick=async()=>{const text=$('#rpImportText').value.trim();
-  if(text.length<12){toast('请粘贴至少 12 字的简历文本');return}
-  const btn=$('#rpParse');btn.disabled=true;
-  try{const d=await api('/api/local-vlm/extract',{mode:'text',text:text.slice(0,12000)});const p=d.job_profile||{};
-    rpFill({name:$('#rpName').value,contact:$('#rpContact').value,role:p.target_role||$('#rpRole').value,
-      summary:$('#rpSummary').value,experiences:p.experience_context||[],skills:(p.skills||[]).join(', '),
-      education:p.education||'',extra:(p.certificates||[]).join(', ')});
-    toast('已在本机解析出字段，请核对');}
-  catch(e){toast('解析失败：'+esc(e.message))}finally{btn.disabled=false}};
-$('#rpFillInsight').onclick=()=>{const v=id=>$('#'+id)?$('#'+id).value.trim():'';
-  rpFill({name:$('#rpName').value,contact:$('#rpContact').value,role:v('insTargetRole')||$('#rpRole').value,
-    summary:v('insResume'),experiences:v('insResume')?[v('insResume')]:[],skills:v('insSkills'),
-    education:v('insEdu'),extra:[v('insCerts'),v('insHonors')].filter(Boolean).join(', ')});
-  toast('已带入洞察页字段');};
+    // 与导出 / 后端契约对齐：16 条、1200 字。少送会让润色结果覆盖掉后半段经历与技能。
+    experiences:f.experiences.map(sub).slice(0,16),skills:sub(f.skills).slice(0,1200)};}
+function rpTemplate(){return RP.templates[0]||null}
+async function loadPolishTemplates(){const r=await getJson('/api/resume-templates');
+  RP.templates=((r&&r.templates)||[]).filter(t=>t.meta&&t.meta.enabled);
+  const hint=$('#rpTemplateHint');
+  if(hint)hint.textContent=RP.templates.length?RP.templates[0].meta.name:'默认模板不可用';
+}
 async function rpCall(selected){const payload=rpRedact(rpFields());payload.selected=selected||[];
+  payload.deep_layout=true; // 默认深度编排，无需勾选
+  Object.assign(payload,rpModeOpts());
   return await api('/api/resume-polish',payload);}
-function rpRender(data){RP.diagnostics=data.diagnostics||[];
-  RP.versions.push({fields:rpFields(),polished:data.polished||{},diagnostics:RP.diagnostics});
-  if(RP.versions.length>8)RP.versions.shift();RP.version=RP.versions.length-1;rpSave();
-  const p=data.polished||{};
-  $('#rpResult').innerHTML='<div class="card" style="margin-top:16px"><div class="meta">润色结果 · 第 '+RP.versions.length+' 版</div>'+
-    '<div class="dim">'+esc(data.note||'未改动你的事实与时间；只调整表达。')+'</div>'+
-    '<div class="act" style="margin-top:14px"><div class="t">概述</div><div class="d">'+esc(p.summary||'')+'</div>'+
-    '<div class="t">经历</div><div class="d">'+(p.experiences||[]).map(x=>'<div style="margin-bottom:8px">'+esc(x)+'</div>').join('')+'</div>'+
-    '<div class="t">技能</div><div class="d">'+esc(p.skills||'')+'</div></div>'+
-    '<div class="meta" style="margin:14px 0 8px">表达层诊断（勾选可改项；能力缺口不可改，只接力）</div>'+
-    (RP.diagnostics.length?RP.diagnostics.map((d,i)=>'<label class="consent" style="margin:0 0 8px"><input type="checkbox" class="rp-chk" data-i="'+i+'" '+(d.actionable?'':'disabled')+'>'+
-      '<span><b>'+esc(d.type)+'</b> · '+esc(d.field)+'：'+esc(d.suggestion)+(d.actionable?'':'（→ 洞察对齐）')+'</span></label>').join('')+
-      '<button class="btn btn-ghost geo" id="rpRewrite" type="button">按勾选改写 →</button>':'<div class="dim">本次没有明显表达问题。</div>')+
-    '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">'+
-    '<button class="btn btn-ghost geo" id="rpPdf" type="button">导出 PDF ↗</button>'+
-    '<button class="btn btn-ghost geo" id="rpDocx" type="button">导出 DOCX ↗</button>'+
-    '<button class="btn btn-ghost geo" id="rpHandoff" type="button">能力缺口接力洞察 ↗</button></div>'+
-    '<div class="dim" style="margin-top:12px;font-size:11px">版本快照（点击回退）：'+RP.versions.map((_,i)=>'<button class="rp-ver" data-i="'+i+'" style="margin-right:6px">第 '+(i+1)+' 版</button>').join('')+'</div></div>';
-  $$('.rp-ver').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.i);rpFill(RP.versions[i].fields);RP.version=i;rpSave();
-    $('#rpResult').querySelector('.meta').textContent='已回退到第 '+(i+1)+' 版（再次润色会生成新版本）';});
-  const rw=$('#rpRewrite');if(rw)rw.onclick=async()=>{const sel=$$('.rp-chk:checked').map(c=>RP.diagnostics[Number(c.dataset.i)]);
-    if(!sel.length){toast('请先勾选至少一项');return}rw.disabled=true;
-    try{rpRender(await rpCall(sel));toast('已按勾选生成新版本')}
-    catch(e){toast('改写失败：'+esc(e.message))}finally{rw.disabled=false}};
-  $('#rpPdf').onclick=()=>rpExport('pdf');$('#rpDocx').onclick=()=>rpExport('docx');
-  $('#rpHandoff').onclick=()=>{const gaps=RP.diagnostics.filter(d=>!d.actionable).map(d=>d.suggestion).slice(0,6);
-    if(!gaps.length){toast('本次没有需要接力的能力缺口');return}
-    INSIGHT={gaps:gaps,source:'简历润色诊断',role:$('#rpRole').value.trim(),major:$('#insMajor').value.trim(),at:Date.now()};
-    syncLearning();go('insight');toast('已带入 '+gaps.length+' 条能力缺口');};
+function rpRender(data,snapshot=true){RP.diagnostics=data.diagnostics||[];
+  // 编排计划只在深度编排开启时落内存；影子模式 / 未带计划时清空，保证导出不受影响。
+  RP.layoutPlan=(data.layout_status&&data.layout_status!=='shadow'&&data.layout_plan&&data.layout_plan.sections&&data.layout_plan.sections.length)?data.layout_plan:null;
+  RP.layoutStatus=data.layout_status||'shadow';
+  if(snapshot){
+    RP.versions.push({fields:rpFields(),polished:data.polished||{},diagnostics:RP.diagnostics,
+      layoutPlan:RP.layoutPlan,layoutStatus:RP.layoutStatus});
+    if(RP.versions.length>RP_MAX_VERSIONS){RP.versions.shift();RP.versionBase+=1;}
+    RP.version=RP.versions.length-1;rpSave();
+  }
+  // 默认对接洞察对齐：把能力缺口直接带入，不再显示接力按钮。
+  const gaps=RP.diagnostics.filter(d=>!d.actionable).map(d=>d.suggestion).slice(0,6);
+  if(gaps.length){INSIGHT={gaps:gaps,source:'简历润色诊断',role:$('#rpRole').value.trim(),
+    major:$('#insMajor').value.trim(),at:Date.now()};syncLearning();}
+  // 输出只保留：导出 DOCX 按钮 + 版本快照；其它按钮与文本一律不显示。
+  $('#rpResult').innerHTML='<div class="card" style="margin-top:16px">'+
+    '<button class="btn btn-acid geo" id="rpDocx" type="button">导出 DOCX ↗</button>'+
+    '<div class="dim" style="margin-top:12px;font-size:11px">版本快照（最近 '+RP_MAX_VERSIONS+' 版）：'+
+    RP.versions.map((_,i)=>'<button class="rp-ver'+(i===RP.version?' on':'')+'" data-i="'+i+'" style="margin-right:6px">第 '+(RP.versionBase+i+1)+' 版</button>').join('')+'</div></div>';
+  $$('.rp-ver').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.i);rpFill(RP.versions[i].fields);RP.version=i;
+    RP.layoutPlan=RP.versions[i].layoutPlan||null;RP.layoutStatus=RP.versions[i].layoutStatus||'shadow';rpSave();
+    $$('.rp-ver').forEach(x=>x.classList.toggle('on',Number(x.dataset.i)===i));
+    toast('已回退到第 '+(RP.versionBase+i+1)+' 版');});
+  $('#rpDocx').onclick=()=>rpExport('docx');
+}
+function rpPolishFailure(e){const code=(e&&e.code)||'',msg=esc((e&&e.message)||'未知错误');
+  if(code==='FACT_DRIFT'&&e.data){rpRender(e.data,false);toast('已拦截：润色含原文没有的事实，请补充信息后重试');return}
+  let extra='请检查配置后重试。';
+  if(code==='USER_LLM_NOT_CONFIGURED'){
+    extra='线上 API 不可用，请滑回本机或配置个人 API。';
+  }else if(code==='OUTBOUND_CONSENT_REQUIRED'){
+    extra='请勾选外发同意，或滑回本机。';
+  }else if(code==='API_IMAGE_UNSUPPORTED'){
+    extra='图片解析请用本机模式。';
+  }else if(rpMode()==='api'){
+    extra='线上调用失败（'+esc(code)+'）；请滑回本机。';
+  }
+  $('#rpResult').innerHTML='<div class="card"><div class="meta">润色未完成 · '+esc(code||'ERROR')+'</div>'+
+    '<div class="dim">'+msg+'</div><div class="dim" style="font-size:11px;margin-top:4px">'+extra+'</div></div>';
+  toast('润色失败：'+msg);
 }
 $('#rpRun').onclick=async()=>{const f=rpFields();
   if(!f.role&&!f.summary&&!f.experiences.length&&!f.skills){toast('请先填写目标岗位 / 概述 / 经历 / 技能任意一项');return}
-  const btn=$('#rpRun');btn.disabled=true;btn.textContent='① 正在本机脱敏…';
-  try{rpRender(await rpCall([]));toast('已生成润色版与诊断清单')}
-  catch(e){$('#rpResult').innerHTML='<div class="card"><div class="meta">润色未完成</div><div class="dim">'+esc(e.message)+'</div>'+
-    '<div class="dim">请确认已登录、本机 Ollama 已启动（11434）后重试。</div></div>';toast('润色失败：'+esc(e.message))}
-  finally{btn.disabled=false;btn.textContent='本地模型润色 ↗'}};
-function rpExport(kind){const t=rpTemplate();if(!t){toast('暂无可用模板');return}
-  const html='<!doctype html><html><head><meta charset="utf-8"><title>'+esc($('#rpRole').value||'简历')+'</title></head><body>'+rpFillHtml(t.html,rpFields(),false)+'</body></html>';
-  if(kind==='pdf'){const w=window.open('','_blank');if(!w){toast('请允许弹出窗口后再导出');return}
-    w.document.open();w.document.write(html);w.document.close();setTimeout(()=>{w.focus();w.print()},350);}
-  else{if(typeof htmlDocx==='undefined'||!htmlDocx.asBlob){toast('DOCX 组件未加载，请刷新页面');return}
-    const a=document.createElement('a');a.href=URL.createObjectURL(htmlDocx.asBlob(html));
-    a.download='简历-'+(rpFields().role||'求职')+'.docx';document.body.appendChild(a);a.click();a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
-  toast(kind==='pdf'?'打印窗口已打开，选择「另存为 PDF」':'DOCX 已在本机生成');}
-loadPolishTemplates();
+  const btn=$('#rpRun');btn.disabled=true;btn.textContent='处理中…';
+  try{rpRender(await rpCall([]));toast('已生成润色版')}
+  catch(e){rpPolishFailure(e)}
+  finally{btn.disabled=false;btn.textContent=rpRunLabel()}};
+async function rpExport(kind){const t=rpTemplate();if(!t){toast('暂无可用模板');return}
+  const f=rpFields(), pv=(RP.versions[RP.version]||{}).polished||{};
+  // 导出优先用当前版本的润色结果；没有润色结果时回退到用户填写的原文。
+  // 旧版本可能按内部换行拆出超过 16 条：相邻合并，不丢内容也不被接口拒绝。
+  const capN=(a,n)=>{const list=(a||[]).filter(Boolean);if(list.length<=n)return list;
+    const out=[];for(let i=0;i<n;i++){const s=Math.floor(i*list.length/n),
+      e=Math.floor((i+1)*list.length/n);out.push(list.slice(s,e).join('\n'))}return out};
+  const cap16=a=>capN(a,16);
+  const summary=pv.summary||f.summary, experiences=cap16(pv.experiences||f.experiences),
+        skills=pv.skills||f.skills;
+  if(kind==='docx'){
+    const btn=$('#rpDocx');btn.disabled=true;btn.textContent='导出中…';
+    try{
+      const payload={template_id:t.meta.id,name:f.name,contact:f.contact,email:f.email,
+        school:f.school,age:f.age,politics:f.politics,target_role:f.role,
+        summary:summary,education:f.education,experiences:experiences,skills:skills,
+        projects:cap16(f.projects),certificates:capN(rpLines(f.extra),20)};
+      // 深度编排计划随导出带出（默认开启），服务端一律重新校验；没有计划则走确定性拆段。
+      if(RP.layoutPlan) payload.layout_plan=RP.layoutPlan;
+      const r=await fetch('/api/resume-export',{method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      if(!r.ok){let msg='导出失败';try{const e=await r.json();msg=e.message||e.error||msg}catch(_){}throw new Error(msg)}
+      const blob=await r.blob(), a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);a.download=(f.name||'用户').replace(/[\\/:*?"<>|]/g,'')+'简历.docx';
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('DOCX 已生成');
+    }catch(e){toast('导出失败：'+esc(e.message||'未知错误'))}
+    finally{btn.disabled=false;btn.textContent='导出 DOCX ↗'}
+    return;
+  }
+  const p=pv;
+  const html='<!doctype html><html><head><meta charset="utf-8"><title>'+esc((f.name||'用户')+'简历')+'</title></head><body>'+
+    '<h1>'+esc(f.name||'简历')+'</h1><p>'+esc(p.summary||f.summary)+'</p>'+
+    '<h3>经历</h3>'+(p.experiences||f.experiences).map(x=>'<p>'+esc(x)+'</p>').join('')+
+    '<h3>技能</h3><p>'+esc(p.skills||f.skills)+'</p></body></html>';
+  const w=window.open('','_blank');if(!w){toast('请允许弹出窗口后再导出');return}
+  w.document.open();w.document.write(html);w.document.close();setTimeout(()=>{w.focus();w.print()},350);
+  toast('打印窗口已打开');}
+loadPolishTemplates();loadResumeModelStatus();
 
 /* ---- 02 洞察对齐 ---- */
 $('#insRun').onclick=async()=>{
   if(!$('#insAck').checked){toast('请先勾选用途确认');return}
-  if(!hasRealInsightInput()){toast('请先在上方填写求职意向 / 技能 / 经历等任意一项（示例灰字不算），或点「解析」带入字段');return}
+  if(!hasRealInsightInput()){toast('请先填写岗位信息或点「解析」带入字段');return}
   const btn=$('#insRun');btn.disabled=true;
   try{
     const major=$('#insMajor').value.trim()||'计算机科学与技术';
@@ -1099,15 +1183,15 @@ $('#insRun').onclick=async()=>{
     const focus=expert&&expert.data&&Array.isArray(expert.data.focus)?expert.data.focus.filter(Boolean):[];
     if(focus.length){
       lrGaps=focus.slice(0,8);
-      lrSource='专家解读给出的补学清单（本周可执行的动作）';
+      lrSource='专家补学清单';
     }else if(compare && (compare.lowest_effort||[]).length){
       const set=new Set();
       compare.lowest_effort.forEach(r=>(r.to_add||[]).forEach(s=>set.add(s)));
       lrGaps=[...set].filter(Boolean).slice(0,8);
-      lrSource='依据你提供的 JD 与经历对比得出（专家未返回补学清单时的兜底）';
+      lrSource='JD 与经历对比';
     }else if(quad.length){
       lrGaps=quad.filter(x=>x.a<50).sort((a,b)=>b.d-a.d).slice(0,6).map(x=>x.n).filter(Boolean);
-      lrSource='依据国内样本里适合先补的能力筛出的方向（方向性参考）';
+      lrSource='国内样本';
     }
     // 定向学习要按岗位信息匹配：洞察时把岗位背景 / 技能 / 检索证据一并记住，避免学习页凭空规划
     INSIGHT={gaps:lrGaps, source:lrSource, role:$('#insTargetRole').value.trim()||(firstJd?inferRole(firstJd,lastProfile):'')||$('#ivRole').value.trim(),
@@ -1119,15 +1203,15 @@ $('#insRun').onclick=async()=>{
     const shownRole=$('#insTargetRole').value.trim();
     const shownSalary=$('#insSalary').value.trim();
     const shownExp=$('#insResume').value.trim();
-    const ctxCard='<div class="card"><div class="meta" style="margin-bottom:12px">本次岗位方向 · 可在上方对齐字段修改后重新生成</div>'+
+    const ctxCard='<div class="card"><div class="meta" style="margin-bottom:12px">岗位方向</div>'+
       (shownRole?'<div class="dim"><b>求职意向</b><span>'+esc(shownRole)+'</span></div>':'')+
-      (shownSalary?'<div class="dim"><b>薪资意向</b><span>'+esc(shownSalary)+'（只作个人约束，不预测市场薪资）</span></div>':'')+
+      (shownSalary?'<div class="dim"><b>薪资意向</b><span>'+esc(shownSalary)+'</span></div>':'')+
       (shownExp?'<div class="dim"><b>项目/实习经历</b><span>'+esc(shownExp.slice(0,200))+'</span></div>':'')+
-      (!shownRole&&!shownExp?'<p class="muted">尚未填入。可先在上方粘贴文本或上传截图 / PDF / DOCX 点「解析」，或直接填写后再生成。</p>':'')+
+      (!shownRole&&!shownExp?'<p class="muted">尚未填入。</p>':'')+
       '</div>';
     const freq=quad.slice(0,10).map(x=>'<div class="req"><div class="q"><b>'+esc(x.n)+'</b></div>'+
       '<div><span class="tag '+(x.d>=60?'ok':'')+'">'+esc(studyPriority(x.n,x.d))+'</span>'+
-      '<span class="tag">'+(x.d>=60?'样本里常出现':'样本里偶尔出现')+'</span></div></div>').join('')||'<p class="muted">本次样本未命中技能词，可补充目标 JD 或在上方填写更具体的专业 / 方向。</p>';
+      '<span class="tag">'+(x.d>=60?'样本里常出现':'样本里偶尔出现')+'</span></div></div>').join('')||'<p class="muted">样本未命中技能词。</p>';
     // 补学清单直接用 INSIGHT.gaps（专家 focus），与「定向学习」框完全同一批
     const gaps=(INSIGHT.gaps||[]).map((x,i)=>'<div class="act"><div class="t">'+(i+1)+'. '+esc(x)+'</div></div>').join('');
     const ev=evidence?('<div class="card"><div class="meta" style="margin-bottom:14px">三级权重逐条对照 · '+esc(evidence.total)+' 条</div>'+
@@ -1135,25 +1219,25 @@ $('#insRun').onclick=async()=>{
       '<div><span class="state '+r.state+'">'+esc(r.state_zh)+'</span></div></div>').join('')+
       '<div class="verdict">'+esc(evidence.decision_hint)+'</div></div>'):'';
     const ragCard=(materials.length?
-      '<div class="card"><div class="meta" style="margin-bottom:12px">检索证据 · 与库内样本比对后重排（脱敏片段，供专家参考）</div>'+
+      '<div class="card"><div class="meta" style="margin-bottom:12px">检索证据</div>'+
       materials.map((m,i)=>'<div class="req"><div class="q"><b>'+esc(m.title)+'</b>'+
         '<div class="why">'+esc(m.text)+(m.text.length>=220?'…':'')+'</div></div>'+
         '<div><span class="tag ok">'+(i+1)+'</span>'+
         '<span class="tag">相关度 '+esc(m.score)+'</span></div></div>').join('')+
-      '<div class="verdict">以上片段来自国内岗位的公开样本，只作补学方向参考，不代表公司要求或录用标准。</div></div>':
+      '<div class="verdict">仅作补学方向参考。</div></div>':
       (rag&&rag.trace&&rag.trace.queries&&rag.trace.queries.length?
         '<div class="card"><div class="meta" style="margin-bottom:10px">检索证据</div>'+
-        '<p class="muted">本次检索未命中相似样本；专家解读改依据上方技能统计与岗位方向。字段仅作查询，未入库未留存。</p></div>':''));
+        '<p class="muted">未命中相似样本。</p></div>':''));
     $('#insResult').innerHTML=
       '<div class="card dark"><div class="meta" style="margin-bottom:16px">RESULT / '+esc(p.name||major)+' · 国内样本</div>'+
       '<div style="margin-top:4px">'+(p.metrics||[]).map(m=>'<span class="tag ok">'+esc(m[0])+' '+esc(m[1])+'</span>').join('')+'</div></div>'+
       ctxCard+ragCard+
-      (expert&&expert.data?'<div class="card"><div class="meta" style="margin-bottom:12px">行业专家解读</div>'+
+      (expert&&expert.data?'<div class="card"><div class="meta" style="margin-bottom:12px">专家解读</div>'+
         '<p style="font-size:14px;line-height:1.9">'+esc(expert.data.reading||'')+'</p></div>':'')+
-      '<div class="card"><div class="meta" style="margin-bottom:14px">岗位里常提到的能力 · 先看该补什么</div>'+freq+'</div>'+
-      (gaps?'<div class="card"><div class="meta" style="margin-bottom:14px">补学清单 · 已带入「定向学习」（可微调）</div>'+gaps+'</div>':'')+ev+
+      '<div class="card"><div class="meta" style="margin-bottom:14px">岗位能力</div>'+freq+'</div>'+
+      (gaps?'<div class="card"><div class="meta" style="margin-bottom:14px">补学清单</div>'+gaps+'</div>':'')+ev+
       (meta.source?'<div class="card"><div class="meta" style="margin-bottom:12px">样本来源</div>'+
-        '<p style="font-size:12px;line-height:1.8">'+esc(meta.source.name||'')+' · 仅作技能词频与补学方向参考，不代表全国就业市场</p></div>':'');
+        '<p style="font-size:12px;line-height:1.8">'+esc(meta.source.name||'')+'</p></div>':'');
     toast('洞察完成 · <b>'+(((p.metrics||[])[0]||[])[0]||'0')+'</b> 条样本');
   }catch(e){toast('洞察失败：'+esc(e.message))}
   finally{btn.disabled=false}
@@ -1225,9 +1309,18 @@ function expertContextFromInputs(){
    不再渲染第二份只读卡片，避免与下方输入框重复。 */
 function renderParseResult(d){
   const p=d.job_profile||{};
-  const skills=(p.skill_areas||[]).slice(0,10).map(s=>s.name).join('、');
+  // 技能优先用解析返回的「重点技能」（一行具体名词），没有再回退到画像大类。
+  const skills=(typeof d.resume_skills==='string'&&d.resume_skills)?d.resume_skills:
+    (p.skill_areas||[]).slice(0,8).map(s=>s.name).join('、');
   const certs=(p.certificates||[]).slice(0,10).join('、');
   const honors=(p.honors||[]).slice(0,8).join('、');
+  // 后端已把「工作经历」与「项目经历」拆成两个数组；一个条目压成一行，
+  // 内部「技术栈 / 职责」换行不能再被 rpLines 拆成新条目（否则会超出 16 条上限）。
+  const oneLine=a=>(Array.isArray(a)?a:[]).filter(Boolean).slice(0,16)
+    .map(x=>String(x).replace(/\s*\n+\s*/g,' ').trim());
+  const works0=oneLine(p.work_context), projs=oneLine(p.project_context);
+  // 只有两者都空时才回退到旧版合集，避免项目同时出现在经历框和项目框。
+  const works=works0.length||projs.length?works0:oneLine(p.experience_context);
   const exp=(p.experience_context||[]).slice(0,5).join('；');
   const role=p.target_role||p.job_title_hint||'';
   const level=(p.level_hint&&p.level_hint!=='unspecified')?
@@ -1240,23 +1333,40 @@ function renderParseResult(d){
   autoSet('#insCerts',certs,'certs');
   autoSet('#insHonors',honors,'honors');
   autoSet('#insResume',exp,'resume');
-  // 同框内的 JD 与面试草稿字段（仍带手改保护）
-  const text=$('#inText').value.trim();
-  if(text.length>=12){
-    const jds=text.split(/\n\s*\n+/).map(s=>s.trim()).filter(s=>s.length>=12).slice(0,10).join('\n\n')||text.slice(0,4000);
-    autoSet('#insJds',jds,'jds');
-    autoSet('#ivRole',inferRole(text,lastProfile),'role');
-  }
+  // 全站唯一解析入口的结果同时回填简历润色页；手改过的字段不覆盖（autoSet 保护）。
+  // 身份 / 自述走独立通道 d.resume_identity，不来自画像字段。
+  // 两个章节各填各的：任职 / 实习 / 职务 → 经历框；具体项目 → 项目经历框，互不重复。
+  const iden=d.resume_identity||{};
+  const phone=iden.phone||iden.contact||'';
+  autoSet('#rpName',iden.name,'rpName');
+  autoSet('#rpContact',phone,'rpContact');
+  autoSet('#rpEmail',iden.email,'rpEmail');
+  autoSet('#rpSchool',iden.school,'rpSchool');
+  autoSet('#rpAge',iden.age,'rpAge');
+  autoSet('#rpPolitics',iden.politics,'rpPolitics');
+  autoSet('#rpSummary',iden.summary,'rpSummary');
+  if(typeof rpFill==='function')rpFill({
+    name:$('#rpName')?$('#rpName').value:'',phone:phone,contact:phone,
+    email:$('#rpEmail')?$('#rpEmail').value:'',school:$('#rpSchool')?$('#rpSchool').value:'',
+    age:$('#rpAge')?$('#rpAge').value:'',politics:$('#rpPolitics')?$('#rpPolitics').value:'',
+    role:role,summary:$('#rpSummary')?$('#rpSummary').value:'',
+    experiences:works,skills:skills,
+    education:(d.resume_education&&d.resume_education.detail)||($('#insEdu')?$('#insEdu').value.trim():''),
+    certificates:[certs,honors].filter(Boolean).join('、'),
+    projects:projs});
+  // 目标 JD 由用户在洞察页自行填写；旧简历文本不再被误当作 JD。
   if(role)autoSet('#ivRole',role,'role');
   // 简历解析出的项目就是用户真实项目，直接带入面试，不再标注「草稿 / 请改成真实项目」
-  if(exp)autoSet('#ivProj',exp,'proj');
+  if(projs.length||exp)autoSet('#ivProj',(projs.length?projs.join('；'):exp),'proj');
   // 说明为只读：仅更新文案里的解析计数提示，不接受用户编辑
   const note=$('#insParseNote');
     if(note){
       const parts=[role&&'求职意向',p.salary_expectation&&'薪资意向',p.major&&'专业',
-        p.education&&'学历',exp&&'项目 / 实习',certs&&'证书',honors&&'荣誉',skills&&'技能方向'].filter(Boolean);
+        p.education&&'学历',works.length&&'工作 / 实习',projs.length&&'项目经历',
+        certs&&'证书',honors&&'荣誉',skills&&'技能方向'].filter(Boolean);
       note.textContent=(parts.length?('已填入 '+parts.join('、')):'可手动填写')+
-        '；身份信息已剔除不留存，字段可改。';
+        '；身份信息已回填润色页（仅本机）'+
+        ((d.parse_warnings||[]).length?'；'+d.parse_warnings.join('；'):'');
     }
 }
 function parsedFieldCount(p){
@@ -1278,8 +1388,8 @@ function updateAutoStatus(source){
   const filled=[role&&'求职意向：'+role,major&&'专业：'+major,salary&&'薪资意向：'+salary,
     exp&&'项目/实习经历：'+exp.slice(0,60)+(exp.length>60?'…':'')].filter(Boolean);
   el.innerHTML=filled.length?
-    '<b>'+esc(source||'岗位字段解析')+'</b> · 已自动带入：'+filled.map(esc).join(' ｜ ')+'<br>手工改过的字段不会被下一次解析覆盖。':
-    '<b>'+esc(source||'尚未解析')+'</b> · 未提取到岗位字段。请粘贴含「求职意向 / 专业 / 项目经历」的文本，或上传截图 / PDF / DOCX 后点「解析」。';
+    '<b>'+esc(source||'解析')+'</b> · '+filled.map(esc).join(' ｜ '):
+    '<b>'+esc(source||'未解析')+'</b> · 未提取到岗位字段。';
 }
 /* 统一解析入口：图片 / PDF / DOCX / 粘贴文本都交给本机视觉模型，点一次「解析」才跑。
    文件在浏览器内读成 base64 上传，后端内存提取（PDF/DOCX）后由本机模型语义识别，不落盘不外发。 */
@@ -1314,13 +1424,13 @@ const ACCEPT_RE=/\.(png|jpe?g|webp|bmp|pdf|docx)$/i;
 const IMG_MIME_RE=/^image\/(png|jpeg|webp|bmp)$/;
 const IMG_EXT_MIME={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',bmp:'image/bmp'};
 let pickedFile=null;
-const PD_MAIN_DEFAULT='解析 ↗ · 点此选文件，或拖放文件至此';
-const PD_SUB_DEFAULT='支持 PNG / JPG / WEBP / BMP / PDF / DOCX ≤10MB，本机识别不外发 · 无文件时解析上方文本';
+const PD_MAIN_DEFAULT='解析 ↗';
+const PD_SUB_DEFAULT='图片 / PDF / DOCX ≤10MB';
 function pdSetFile(f){
   pickedFile=f||null;
   if(pickedFile){
     $('#inParseMain').textContent='解析 ↗ · '+pickedFile.name;
-    $('#inParseSub').textContent=(pickedFile.size/1024/1024).toFixed(2)+' MB · 点击解析 / 重新选或拖入新文件可替换';
+    $('#inParseSub').textContent=(pickedFile.size/1024/1024).toFixed(2)+' MB';
     $('#inClearFile').style.display='';
   }else{
     $('#inParseMain').textContent=PD_MAIN_DEFAULT;
@@ -1332,8 +1442,8 @@ function pdSetFile(f){
 async function runParse(file){
   const btn=$('#inParse');
   const text=$('#inText').value.trim();
-  if(!file&&text.length<12){inNote('请粘贴至少 12 字的简历 / JD，或选择 / 拖放图片 · PDF · DOCX');return}
-  btn.disabled=true;inNote('本机模型识别中，约需数秒…');
+  if(!file&&text.length<12){inNote('请粘贴文本或选择文件');return}
+  btn.disabled=true;inNote('识别中…');
   try{
     let body;
     if(file){
@@ -1350,11 +1460,13 @@ async function runParse(file){
     }else{
       body={mode:'text',text};
     }
+    Object.assign(body,rpModeOpts());
     const d=await api('/api/local-vlm/extract',body);
-    const n=applyParsedData(d,'本机模型解析');
-    inNote(n?'已提取 '+n+' 类字段并带入下方，未留存未外发，请核对。':
-      '未命中字段；请确认内容含求职意向 / 专业 / 项目经历，或换更清晰的图片。');
-  }catch(e){inNote('解析失败：'+(e&&e.message||'unknown')+(e&&e.code?'（'+e.code+'）':'')+'。请确认本机模型服务已启动，或直接手写下方字段。')}
+    const pcred=d.llm_status&&d.llm_status.api&&d.llm_status.api.credential;
+    const n=applyParsedData(d,d.model_mode==='api'?
+      (pcred==='owner'?'项目方 API 解析':pcred==='user'?'个人 API 解析':'线上 API 解析'):'本机模型解析');
+    inNote(n?'已提取 '+n+' 类字段，请核对。':'未命中字段，请检查内容或换更清晰的图片。');
+  }catch(e){inNote('解析失败：'+(e&&e.message||'unknown')+(e&&e.code?'（'+e.code+'）':''))}
   finally{btn.disabled=false}
 }
 // 点按钮：已选文件→解析文件；无文件有文本→解析文本；都没有→打开文件选择器
@@ -1373,7 +1485,7 @@ $('#inResume').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)retu
   btn.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(!f)return;pdSetFile(f);runParse(f)});
 })();
 // 清除已选文件
-$('#inClearFile').onclick=e=>{e.stopPropagation();pdSetFile(null);inNote('已清除文件；点按钮将解析上方文本，或重新选文件 / 拖放。')};
+$('#inClearFile').onclick=e=>{e.stopPropagation();pdSetFile(null);inNote('已清除文件')};
 $('#inSaveMat').onclick=()=>{
   const text=$('#inText').value.trim();if(!text){toast('请先填写文本');return}
   const r=getMat();r.unshift({title:(text.slice(0,24)||'未命名')+'…',tag:'输入解析',text,at:new Date().toLocaleDateString('zh-CN')});
@@ -1389,8 +1501,7 @@ function syncLearning(){
   // 以本次洞察结果为准：有则带入、无则清空，避免残留上一次的旧缺口
   $('#lrGaps').value=gaps;LR_AUTO.gaps=gaps;
   if(INSIGHT.role)autoSet('#lrGoal',INSIGHT.role,'goal');
-  $('#lrSource').innerHTML='<b>来自洞察对齐</b> · '+esc(INSIGHT.source||'自动带入')+
-    (gaps?'：<b>'+esc(gaps)+'</b>（技术栈方向可手动补充；重新生成洞察会以最新结果为准）':'（本次未得出补学清单，可手动填写技术栈方向）');
+  $('#lrSource').innerHTML=gaps?'<b>'+esc(gaps)+'</b>':'';
 }
 const getLearn=()=>{try{return JSON.parse(localStorage.getItem(LS.learn)||'{}')}catch(e){return{}}};
 const setLearn=v=>localStorage.setItem(LS.learn,JSON.stringify(v));
@@ -1402,7 +1513,7 @@ $('#lrGen').onclick=async()=>{
   // 缺口可留空：做过洞察就用洞察缺口；没做过时，只要填了岗位字段也能按岗位方向给技术栈。
   if(!gaps.length&&!hasRealInsightInput()){
     $('#lrResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:12px">还缺少可用于匹配的信息</div>'+
-      '<div class="dim">学习方向需要知道你瞄准什么岗位。请先在「洞察对齐」生成缺口，或在上方填写求职意向 / 技能 / 项目经历任意一项后再生成。</div></div>';
+      '<div class="dim">请先填写岗位信息或生成洞察缺口。</div></div>';
     toast('请先填写岗位信息，或在「洞察对齐」生成缺口');return;
   }
   btn.disabled=true;btn.textContent='① 正在匹配岗位方向…';
@@ -1453,7 +1564,7 @@ $('#lrGen').onclick=async()=>{
     $('#lrResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:14px">岗位学习路径 · '+esc(data.role||goal)+'</div>'+
       '<div class="dim"><b>匹配依据</b>：'+esc(data.note||'按岗位方向给通用方向')+'</div>'+
       '<div class="lp-flow">'+rows+'</div>'+
-      '<div class="dim" style="margin-top:18px">从上到下按顺序推进，同一行可并行学习；勾选后节点变暗表示已学完。只给方向与顺序，不承诺周期与具体产出；进度只存本机。</div></div>';
+      '<div class="dim" style="margin-top:18px">勾选表示已学完，进度只存本机。</div></div>';
     $$('.lp-chk').forEach(c=>{
       const node=c.closest('.lp-node');
       c.onchange=()=>{lrMark(c.dataset.k,c.checked);node.classList.toggle('done',c.checked);
@@ -1463,7 +1574,7 @@ $('#lrGen').onclick=async()=>{
   }catch(e){
     $('#lrResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:12px">生成未完成</div>'+
       '<div class="dim">'+esc(e&&e.message||'未知错误')+'</div>'+
-      '<div class="dim">请确认已登录、服务在线（python server.py）后重试；缺口可留空，按岗位字段给方向。</div></div>';
+      '<div class="dim">请确认服务在线后重试。</div></div>';
     toast('生成失败：'+esc(e&&e.message||'未知错误'))
   }
   finally{btn.disabled=false;btn.textContent='生成技术栈学习方向 ↗'}
@@ -1482,7 +1593,7 @@ $$('.iv-mode').forEach(b=>b.onclick=()=>{
 $('#ivStart').onclick=async()=>{
   if(!$('#ivAck').checked){toast('请先勾选用途确认');return}
   if(isSampleCopy($('#ivProj'))){toast('"你的真实项目"里是示例文字，请换成你自己的项目再开始');return}
-  if(!hasRealInterviewInput()){toast('请先填写目标岗位或你的真实项目（示例灰字不算），或点「解析」带入字段再开始');return}
+  if(!hasRealInterviewInput()){toast('请先填写岗位或项目，或点「解析」带入');return}
   const role=$('#ivRole').value.trim()||'目标岗位', proj=$('#ivProj').value.trim();
   // 上一轮洞察对齐提炼出的补学缺口：带进面试，让项目追问/压力面围绕短板发问
   IV.gaps=((INSIGHT&&INSIGHT.gaps)||[]).slice(0,8).map(x=>String(x||'').trim()).filter(Boolean).map(x=>x.slice(0,80));
@@ -1491,7 +1602,7 @@ $('#ivStart').onclick=async()=>{
   if(IV.submitting)return;                       // 防连点：上一轮面试尚未就绪
   IV.submitting=true;
   const btn=$('#ivStart');btn.disabled=true;btn.textContent='① 正在检索岗位证据…';
-  toast('正在准备面试：① 检索岗位证据 → ② 生成首题（约 5 秒）');
+  toast('正在准备面试…');
   try{
     // 面试专家 RAG：岗位信息索引 + 面试话术索引，各自召回重排后合并给面试 agent
     // gaps 只参与岗位信息路检索（围绕待补能力找证据），不进话术路
@@ -1505,11 +1616,7 @@ $('#ivStart').onclick=async()=>{
     IV.jobMats=(ctx.job_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
     IV.talkMats=(ctx.talk_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
     IV.materials=(ctx.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-    $('#ivResult').insertAdjacentHTML('afterbegin','<div class="card" style="font-size:11px;color:var(--gray)">面试专家检索 · 岗位 '+IV.jobMats.length+' 条 / 话术 '+IV.talkMats.length+' 条'+
-      (IV.materials.length?'<br>岗位：'+esc(IV.jobMats.map(m=>m.title||m.source_id).join(' / ')||'无')+
-        '<br>话术：'+esc(IV.talkMats.map(m=>m.title||m.source_id).join(' / ')||'无'):'（无命中，按固定题追问）')+
-      (IV.gaps.length?'<br><span style="color:var(--acid)">带入洞察缺口 '+IV.gaps.length+' 条 · 项目追问/压力面将围绕短板发问</span>'+
-        '<br>'+esc(IV.gaps.map((g,i)=>(i+1)+'. '+g).join('；')):'<br>（未做洞察对齐，本轮按岗位方向与项目发问）')+'</div>');
+    $('#ivResult').insertAdjacentHTML('afterbegin','<div class="card" style="font-size:11px;color:var(--gray)">检索：岗位 '+IV.jobMats.length+' 条 / 话术 '+IV.talkMats.length+' 条'+(IV.gaps.length?' · 缺口 '+IV.gaps.length+' 条':'')+'</div>');
     // 首题与 RAG 同在锁内生成，期间按钮保持禁用，连点不会起多轮面试
     btn.textContent='② 正在生成首题…';
     await drawIvQuestion(role,proj);
@@ -1536,7 +1643,7 @@ async function drawIvQuestion(role,proj){
   host.insertAdjacentHTML('beforeend','<div class="card dark iv-q-card"><div class="meta">'+(IV.stage+1)+' / 4 · '+esc(stageName)+' · '+esc(IV.mode==='standard'?'标准面':'压力面')+'</div>'+
     '<div class="qa"><div class="qq" style="color:#f5f5f1">'+esc(q)+'</div>'+
     (IV.materials.length?'<div class="dim" style="color:#8d8d88;border-color:#2a2a2a">向量库素材：'+esc(IV.materials.map(m=>m.title||m.source_id).join(' / '))+'</div>':'')+'</div>'+
-    '<div class="field" style="margin-top:18px"><label style="color:#c9c9c3">你的回答（引用自己的话，不用编）</label>'+
+    '<div class="field" style="margin-top:18px"><label style="color:#c9c9c3">你的回答</label>'+
     '<textarea class="iv-ans" rows="4" placeholder="说清：做了什么、为什么、结果如何。"></textarea></div>'+
     '<button class="btn btn-acid geo iv-submit">提交这一题 ↗</button></div>');
   const card=host.lastElementChild;
@@ -1563,7 +1670,7 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
     const tip=fb&&fb.data?fb.data.tip:'下一题试着说清你当时的判断依据。';
     IV.qa.push({q,a:ans,feedback,tip});
     const card=qCard||(btn&&btn.closest('.iv-q-card'));
-    if(card)card.insertAdjacentHTML('afterend','<div class="card"><div class="meta" style="margin-bottom:10px">逐题反馈 · 只引用你的原话</div>'+
+    if(card)card.insertAdjacentHTML('afterend','<div class="card"><div class="meta" style="margin-bottom:10px">逐题反馈</div>'+
       '<div class="quote">“'+esc(ans.slice(0,120))+'”</div>'+
       '<div class="dim"><b>反馈</b>'+esc(feedback)+'</div><div class="dim"><b>下一步</b>'+esc(tip)+'</div></div>');
     // 自动下滑到刚生成的反馈内容（afterend 插入，紧邻的下一个兄弟即新反馈卡）
@@ -1586,13 +1693,13 @@ async function finishIv(){
   const advice=report&&report.data?report.data.advice:['结构：每题按背景→动作→结果三段讲。','证据：给一个可核对的产出或指标。','复盘：准备一条你主动收敛范围的判断。'];
   const anchors=report&&report.data?report.data.anchors:['把「负责数据分析」改成「用 SQL 汇总三个月订单，输出区域看板」。'];
   const bars=IV.qa.map((x,i)=>'<div class="dim"><b>第 '+(i+1)+' 题</b>结构 '+Math.min(5,3+(x.a.length>60?1:0))+'/5 · 证据 '+Math.min(5,2+(/\d|%|结果|提升|完成/.test(x.a)?2:0))+'/5</div>').join('');
-  $('#ivResult').insertAdjacentHTML('beforeend','<div class="card"><div class="meta" style="margin-bottom:16px">面试报告 · 能力雷达 / 改进建议 / 简历锚点</div>'+
+  $('#ivResult').insertAdjacentHTML('beforeend','<div class="card"><div class="meta" style="margin-bottom:16px">面试报告</div>'+
     (IV.gaps.length?'<div class="dim" style="color:var(--acid);border-color:var(--acid)">对照洞察缺口：'+esc(IV.gaps.join('；'))+'</div>':'')+
     bars+'<div class="verdict" style="font-size:18px;margin-top:18px">改进建议</div>'+
     advice.map(x=>'<div class="dim"><b>·</b>'+esc(x)+'</div>').join('')+
     '<div class="verdict" style="font-size:18px;margin-top:18px">简历优化锚点</div>'+
     anchors.map(x=>'<div class="dim"><b>·</b>'+esc(x)+'</div>').join('')+
-    '<p style="font-size:11px;color:var(--gray);margin-top:14px">评分只依据你的原话与结构线索，不预测面试结果、不承诺录用。</p></div>');
+    '<p style="font-size:11px;color:var(--gray);margin-top:14px">仅依据你的回答。</p></div>');
   toast('面试完成 · <b>'+IV.qa.length+'</b> 题');
 }
 
@@ -1719,7 +1826,7 @@ $('#coachSend').onclick=async()=>{
         wait.querySelector('span').textContent=d.data.answer;
         const acts=(d.data.focus||[]).filter(Boolean);
         if(acts.length)wait.insertAdjacentHTML('afterend','<div class="card" style="font-size:11px;color:var(--gray)">本周动作：'+esc(acts.join(' · '))+'</div>');
-        $('#coachMeta').textContent='岗位专家 · 检索 '+coachMats.length+' 条 · '+(d.model||'')+(coachMats.length?' · 已参考岗位样本':' · 仅按你填的背景');
+        $('#coachMeta').textContent='岗位专家 · '+(d.model||'')+' · 检索 '+coachMats.length+' 条';
         replied=true;
       }
     }catch(e){/* llm 未启用时降级本地规则引擎 */}
@@ -1727,7 +1834,7 @@ $('#coachSend').onclick=async()=>{
       const d=await api('/api/coach/chat',{session_id:coachSid||undefined,message:msg,purpose_ack:true});
       coachSid=d.session_id;
       wait.querySelector('span').textContent=d.reply;
-      $('#coachMeta').textContent='本地规则引擎 · 第 '+d.turn+' 轮 · '+(d.guardrail?'护栏提示':'')+(coachMats.length?' · 检索 '+coachMats.length+' 条':'');
+      $('#coachMeta').textContent='本地规则 · 第 '+d.turn+' 轮';
     }
     coachHist.push({q:msg,a:wait.querySelector('span').textContent});
   }catch(e){wait.querySelector('span').textContent='对话失败：'+e.message}
@@ -1735,7 +1842,7 @@ $('#coachSend').onclick=async()=>{
 $('#coachClear').onclick=async()=>{
   if(coachSid){try{await api('/api/coach/delete',{session_id:coachSid})}catch(e){}}
   coachSid=null;coachHist=[];coachMats=[];
-  $('#coachLog').innerHTML='<div class="empty">会话已清除（只存在于内存）。发第一句话重新开始。</div>';
+  $('#coachLog').innerHTML='<div class="empty">会话已清除。</div>';
   $('#coachMeta').textContent='';toast('已清除会话');
 };
 
@@ -1746,11 +1853,11 @@ $('#libRun').onclick=async()=>{
   try{
     const d=await api('/api/hybrid/search',{q,top_k:6,use_dense:$('#libDense').checked});
     $('#libBackend').textContent='稠密后端：'+(d.dense_backend||d.backend||'-')+' · 稀疏命中 '+((d.sparse_hits!==undefined&&d.sparse_hits!==null)?d.sparse_hits:(d.hits||[]).length)+'';
-    $('#libResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:14px">检索结果 · '+((d.count!==undefined&&d.count!==null)?d.count:(d.hits||[]).length)+' 条 · 双通道 RRF 融合</div>'+
+    $('#libResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:14px">检索结果 · '+((d.count!==undefined&&d.count!==null)?d.count:(d.hits||[]).length)+' 条</div>'+
       ((d.hits||[]).length?d.hits.map(h=>'<div class="req"><div class="q"><b>'+esc(h.title||'（无标题）')+'</b>'+
         '<div class="why">'+esc((h.text||'').slice(0,180))+'</div></div>'+
         '<div><span class="tag">'+esc(h.channels?h.channels.join('+'):h.grade||'D')+'</span><br><span class="tag">'+(h.source_id||h.grade||'sample')+'</span></div></div>').join(''):
-        '<div class="empty">没有命中。可先在本页「知识来源」入库岗位知识 / 面试素材。</div>')+'</div>';
+        '<div class="empty">没有命中。</div>')+'</div>';
     toast('检索完成');
   }catch(e){toast('检索失败：'+esc(e.message))}
   finally{btn.disabled=false}
@@ -1762,7 +1869,7 @@ function drawMat(){
   const q=($('#mSearch').value||'').toLowerCase(),rows=getMat().filter(m=>(m.title+m.tag+m.text).toLowerCase().includes(q));
   $('#mList').innerHTML=rows.length?rows.map((m,i)=>'<div class="req"><div class="q"><div class="ref">'+esc(m.tag)+' · '+esc(m.at)+'</div><b>'+esc(m.title)+'</b>'+
     '<div class="why">'+esc(m.text.slice(0,180))+'</div></div><div><button class="del" data-mdel="'+i+'">删</button></div></div>').join(''):
-    '<div class="empty">没有材料。保存一份 JD 或项目说明，之后可以直接复制。</div>';
+    '<div class="empty">没有材料。</div>';
   $$('[data-mdel]').forEach(b=>b.onclick=()=>{const r=getMat();r.splice(+b.dataset.mdel,1);setMat(r);drawMat();toast('已删除（仅本机）')});
 }
 $('#mAdd').onclick=()=>{
@@ -1776,16 +1883,14 @@ $('#mSearch').oninput=drawMat;
 /* ---- 个人中心 · 用户须知（隐私合规） ---- */
 async function renderPrivacy(){
   const [st,aud]=await Promise.all([getJson('/api/privacy/status'),getJson('/api/privacy/audit')]);
-  $('#pvStatus').innerHTML='<p style="margin:0 0 10px">'+
-    '当前采用 '+esc(st.cipher||'加密存储')+'，数据保留 '+esc(st.retention_days||'-')+' 天，已保存 '+esc((st.records!==undefined&&st.records!==null)?st.records:0)+' 条；审计链 '+esc(aud.chain_ok?'完整':'异常')+'，审计记录 '+esc((aud.entries!==undefined&&aud.entries!==null)?aud.entries:0)+' 条。'+
-    '</p><div>'+tags({'密钥来源':st.key_source,'密钥可跨重启':st.key_persisted?'是':'否','个人材料留存':st.resume_retention||'-','截图 PII 入库':st.screenshot_pii_to_store?'开启':'关闭'})+'</div>';
+  $('#pvStatus').innerHTML='<p style="margin:0">'+esc(st.cipher||'加密存储')+' · 保留 '+esc(st.retention_days||'-')+' 天 · '+esc((st.records!==undefined&&st.records!==null)?st.records:0)+' 条 · 审计链 '+esc(aud.chain_ok?'完整':'异常')+'</p>';
 }
 $('#pvStore').onclick=async()=>{
   const field=$('#pvField').value.trim(),value=$('#pvValue').value.trim();
   if(!field||!value){$('#pvMsg').textContent='请填字段类型与值';return}
   try{
     const d=await api('/api/privacy/store',{fields:{[field]:value},meta:{demo:true}});
-    $('#pvMsg').style.color='#0a7a00';$('#pvMsg').textContent='已加密存储 · record id：'+(d.id||d.record_id||'-')+'（请复制以便删除）';
+    $('#pvMsg').style.color='#0a7a00';$('#pvMsg').textContent='已存储 · id：'+(d.id||d.record_id||'-');
     renderPrivacy();
   }catch(e){$('#pvMsg').style.color='#b00';$('#pvMsg').textContent='存储失败：'+e.message}
 };
@@ -1803,8 +1908,7 @@ function drawBoard(){
   const host=$('#view-board');if(!host)return;
   if(!host.querySelector('.wrap')){
     host.innerHTML='<div class="wrap"><div class="eyebrow">投递看板 · 仅存本机</div>'+
-      '<h1>投出去了，<br><span class="acid">记下这一笔。</span></h1>'+
-      '<p class="lede">岗位、投递时间、简历版本、走到第几轮、结果。两周后没回音时，你能回到洞察发现「原来是版本投错了」。</p>'+
+      '<h1>投递看板</h1>'+
       '<div class="card"><div class="grid3">'+
       '<div class="field"><label>岗位</label><input type="text" id="bRole"></div>'+
       '<div class="field"><label>公司</label><input type="text" id="bCo"></div>'+
@@ -1822,7 +1926,7 @@ function drawBoard(){
   $('#bList').innerHTML=rows.length?'<table class="board"><thead><tr><th>岗位</th><th>公司</th><th>简历版本</th><th>投递日期</th><th>轮次 / 结果</th><th></th></tr></thead><tbody>'+
     rows.map((r,i)=>'<tr><td><b>'+esc(r.role)+'</b></td><td>'+esc(r.co)+'</td><td>'+esc(r.ver)+'</td><td>'+esc(r.date)+'</td>'+
       '<td><span class="pill">'+esc(r.stage)+'</span></td><td><button class="del" data-del="'+i+'">删</button></td></tr>').join('')+'</tbody></table>':
-    '<div class="empty">还没有记录。投出第一份后回来记一笔。</div>';
+    '<div class="empty">还没有记录。</div>';
   $$('[data-del]').forEach(b=>b.onclick=()=>{const r=getBoard();r.splice(+b.dataset.del,1);setBoard(r);drawBoard();toast('已删除（仅本机）')});
 }
 
@@ -1877,8 +1981,7 @@ function renderProfile(){
   // 仅本地账号有密码可改；第三方 / 演示 / 管理员到此走各自入口
   const canPw=!!SESSION.has_local_password;
   $('#pfChangePw').style.display=canPw?'block':'none';
-  $('#pfSocialTip').textContent=canPw?'':
-    (SESSION.logged_in?'第三方 / 演示身份无本地密码，无需修改；如需换账号请退出后重新登录。':'');
+  $('#pfSocialTip').textContent=(!canPw&&SESSION.logged_in)?'第三方 / 演示身份无本地密码。':'';
   loadMyLlm();
 }
 $('#pfChangePw').onclick=()=>{location.href='/login.html?next='+encodeURIComponent(location.pathname||'/workbench.html')+'&change=1'};
@@ -1901,8 +2004,7 @@ async function loadMyLlm(){
     .forEach(s=>{const el=$(s);if(el)el.disabled=guest});
   if(guest){$('#pfLlmStatus').textContent='登录后可配置';return}
   try{const d=await getJson('/api/me/llm');
-    $('#pfLlmStatus').innerHTML='<p style="margin:0 0 10px">'+(d.configured?'已配置个人大模型 API。':'尚未配置个人 API，默认使用服务端兜底。')+'</p><div>'+
-      tags({'厂商':d.provider,'模型':d.model,'接口':d.base_url,'密钥状态':d.key_shape,'更新时间':d.updated_at,'跨重启保留':d.persistent?'是':'否','向量模型':d.embedding&&d.embedding.backend?d.embedding.backend+' '+d.embedding.dim+' 维':'服务器固定本地模型'})+'</div>';
+    $('#pfLlmStatus').innerHTML='<p style="margin:0">'+(d.configured?'已配置个人 API':'未配置，使用服务端默认')+'</p>';
     if(d.provider){$('#pfLlmProvider').value=d.provider;}
     if(d.model)$('#pfLlmModel').value=d.model;
     if(d.base_url)$('#pfLlmBase').value=d.base_url;
@@ -1930,44 +2032,98 @@ $('#pfLlmClear').onclick=async()=>{if(!confirm('确定清除个人大模型配�
 async function renderAdmin(){
   if(SESSION.role!=='admin'){$('#adminBody').style.display='none';$('#adminDenied').style.display='block';return}
   $('#adminBody').style.display='block';$('#adminDenied').style.display='none';
-  const [authS,appr,guard,kb,tpl]=await Promise.all([
+  const [authS,appr,guard,kb,tpl,phr]=await Promise.all([
     getJson('/api/auth/status'),getJson('/api/approvals/status'),getJson('/api/vector/guard'),
-    getJson('/api/admin/knowledge/status'),getJson('/api/admin/resume-templates')]);
-  $('#adAuth').innerHTML='<p style="margin:0 0 10px">登录校验 '+esc(authS.auth_mode==='required'?'严格模式':authS.auth_mode==='off'?'已关闭':'兼容模式')+'；微信登录 '+esc((authS.wechat&&authS.wechat.mode)==='real'?'真实授权':'演示模式')+'。</p><div>'+
-    tags({'管理员密码来源':authS.admin&&authS.admin.password_source,'密钥跨重启':authS.secret_ephemeral?'否':'是'})+'</div>';
+    getJson('/api/admin/knowledge/status'),getJson('/api/admin/resume-templates'),
+    getJson('/api/admin/phrase-cards')]);
+  $('#adAuth').innerHTML='<p style="margin:0">登录校验 '+esc(authS.auth_mode==='required'?'严格模式':authS.auth_mode==='off'?'已关闭':'兼容模式')+' · 微信 '+esc((authS.wechat&&authS.wechat.mode)==='real'?'真实':'演示')+'</p>';
   $('#adApprovals').innerHTML='<p style="margin:0">回执机制 '+esc(appr.enabled?'已启用':'未启用')+' · 待书面结论 '+esc((appr.pending!==undefined&&appr.pending!==null)?appr.pending:0)+' 项 · 法务意见 '+esc(appr.legal_opinion_received?'已收到':'未收到')+'。</p>';
   $('#adGuard').innerHTML='<p style="margin:0">出境防护 '+esc(guard.ok?'正常':'未通过')+' · 云端连通 '+esc(guard.endpoint_ok?'正常':'异常')+' · 已执行 '+esc(guard.checks?Object.keys(guard.checks).length:0)+' 项检查。</p>';
-  $('#adKnowledge').innerHTML='<p style="margin:0 0 10px">知识库当前使用 '+esc(kb.backend_in_use||'-')+'，集合 '+esc(kb.collection||'-')+'，云端写入 '+esc(kb.cloud_writes_enabled?'已开启':'关闭')+'。</p><div>'+
-    tags({'来源标识':kb.source_id,'支持来源':kb.origins,'OCR 位置':kb.ocr_location,'图片上传接口':kb.image_upload_endpoint,'PII 入库':kb.pii_to_store?'开启':'关闭','岗位信息过滤':kb.job_only?'开启':'关闭'})+'</div>';
-  if(!$('#tplSlots').innerHTML)$('#tplSlots').innerHTML=RP_SLOTS.map(s=>'<label><input type="checkbox" class="tpl-slot" value="'+s+'"'+
-    (['name','target_role','summary','experiences','skills'].includes(s)?' checked':'')+'> '+s+'</label>').join('');
+  $('#adKnowledge').innerHTML='<p style="margin:0">'+esc(kb.backend_in_use||'-')+' · '+esc(kb.collection||'-')+' · 云端写入 '+esc(kb.cloud_writes_enabled?'开启':'关闭')+'</p>';
   renderAdminTemplates((tpl&&tpl.templates)||[]);
+  renderAdminPhrases((phr&&phr.cards)||[]);
 }
 
 function renderAdminTemplates(list){
-  $('#adTemplates').innerHTML=list.length?list.map(t=>'<div style="border-top:1px solid var(--line);padding:8px 0">'+
-    '<b>'+esc(t.name)+'</b> <span class="tag '+(t.enabled?'ok':'')+'">'+(t.enabled?'启用':'停用')+'</span> · '+esc(t.id)+
+  const t=list.find(x=>x.id==='default')||list[0];
+  $('#adTemplates').innerHTML=t?'<div style="border-top:1px solid var(--line);padding:8px 0">'+
+    '<b>'+esc(t.name)+'</b> <span class="tag '+(t.enabled?'ok':'')+'">'+(t.enabled?'启用':'停用')+'</span> <span class="tag">DOCX</span> · '+esc(t.id)+
     ' · '+esc((t.updated_at||'').slice(0,16))+' <button class="rp-tpl-toggle" data-id="'+esc(t.id)+'" data-on="'+(!t.enabled)+'" style="margin-left:8px">'+(t.enabled?'停用':'启用')+'</button>'+
-    ' <button class="rp-tpl-del" data-id="'+esc(t.id)+'">删除</button> <button class="rp-tpl-edit" data-id="'+esc(t.id)+'">载入编辑</button>'+
-    '<div class="dim" style="font-size:11px">'+esc(t.description||'')+' · slots: '+esc((t.slots||[]).join(', '))+'</div></div>').join(''):
-    '<div class="dim">暂无模板。保存后用户侧才会出现「简历润色」模板。</div>';
+    ' <button class="rp-tpl-del" data-id="'+esc(t.id)+'">删除</button>'+
+    '<div class="dim" style="font-size:11px">'+esc(t.description||'')+' · slots: '+esc((t.slots||[]).join(', '))+'</div></div>':
+    '<div class="dim">尚未上传模板。</div>';
   $$('.rp-tpl-toggle').forEach(b=>b.onclick=async()=>{try{await api('/api/admin/resume-templates/toggle',{id:b.dataset.id,enabled:b.dataset.on==='true'});renderAdmin()}catch(e){$('#tplMsg').textContent=e.message}});
-  $$('.rp-tpl-del').forEach(b=>b.onclick=async()=>{if(!confirm('确认删除模板 '+b.dataset.id+'？'))return;
+  $$('.rp-tpl-del').forEach(b=>b.onclick=async()=>{if(!confirm('确认删除默认模板？删除后导出将不可用，请立即重新上传。'))return;
     try{await api('/api/admin/resume-templates/delete',{id:b.dataset.id});renderAdmin()}catch(e){$('#tplMsg').textContent=e.message}});
-  $$('.rp-tpl-edit').forEach(b=>b.onclick=()=>{const t=list.find(x=>x.id===b.dataset.id);if(!t)return;
-    $('#tplId').value=t.id;$('#tplName').value=t.name;$('#tplDesc').value=t.description||'';$('#tplEnabled').checked=!!t.enabled;
-    $$('.tpl-slot').forEach(c=>c.checked=(t.slots||[]).includes(c.value));
-    $('#tplHtml').value=t.html||'';});
+  if(t){
+    if(!$('#tplName').value)$('#tplName').value=t.name||'默认排版';
+    if(!$('#tplDesc').value)$('#tplDesc').value=t.description||'';
+    $('#tplSlotsView').textContent='当前 slots（自动推导）：'+(t.slots||[]).join('、');
+  }
 }
-$('#tplSave').onclick=async()=>{const body={id:$('#tplId').value.trim(),name:$('#tplName').value.trim(),
-  description:$('#tplDesc').value.trim(),enabled:$('#tplEnabled').checked,
-  slots:$$('.tpl-slot:checked').map(c=>c.value),html:$('#tplHtml').value};
-  $('#tplMsg').textContent='';try{await api('/api/admin/resume-templates',body);$('#tplMsg').style.color='#0d7f6d';
-    $('#tplMsg').textContent='已保存';renderAdmin();loadPolishTemplates();}
-  catch(e){$('#tplMsg').style.color='#b00';$('#tplMsg').textContent=e.message}};
-$('#tplPreview').onclick=()=>{const w=window.open('','_blank');if(!w)return;
-  w.document.open();w.document.write('<!doctype html><html><body>'+rpFillHtml($('#tplHtml').value,rpFields(),true)+'</body></html>');w.document.close();};
-
+function phFill(c){$('#phId').value=c.id||'';$('#phType').value=c.type||'quant_result';
+  $('#phTags').value=(c.tags||[]).join(', ');$('#phPattern').value=c.pattern||'';
+  $('#phNote').value=c.note||'';$('#phEnabled').checked=!!c.enabled;}
+function phNote(msg,warn){const el=$('#phMsg');el.textContent=msg||'';el.style.color=warn?'#b00':'#0d7f6d'}
+function renderAdminPhrases(list){
+  const labels={quant_result:'可核对成果',project_challenge:'项目难点与解法',
+    skill_application:'技术栈落地',responsibility:'职责动作'};
+  $('#adPhrases').innerHTML=list.length?list.map(c=>'<div style="border-top:1px solid var(--line);padding:8px 0">'+
+    '<b>'+esc(c.id)+'</b> <span class="tag '+(c.enabled?'ok':'')+'">'+(c.enabled?'启用':'停用')+'</span> '+
+    '<span class="tag">'+(c.builtin?'内置':'自定义')+'</span> · '+esc(labels[c.type]||c.type)+'<br>'+
+    '<span class="dim">'+esc(c.pattern)+'</span> · tags：'+esc((c.tags||[]).join('、'))+
+    ' <button class="ph-toggle" data-id="'+esc(c.id)+'" data-on="'+(!c.enabled)+'" style="margin-left:8px">'+(c.enabled?'停用':'启用')+'</button>'+
+    (c.builtin?'':' <button class="ph-del" data-id="'+esc(c.id)+'">删除</button>')+
+    ' <button class="ph-edit" data-id="'+esc(c.id)+'">载入</button></div>').join(''):
+    '<div class="dim">暂无卡片。</div>';
+  $$('.ph-toggle').forEach(b=>b.onclick=async()=>{try{
+    await api('/api/admin/phrase-cards/toggle',{id:b.dataset.id,enabled:b.dataset.on==='true'});renderAdmin()}
+    catch(e){phNote(e.message||'启停失败',true)}});
+  $$('.ph-del').forEach(b=>b.onclick=async()=>{if(!confirm('确认删除卡片 '+b.dataset.id+'？'))return;
+    try{await api('/api/admin/phrase-cards/delete',{id:b.dataset.id});renderAdmin()}
+    catch(e){phNote(e.message||'删除失败',true)}});
+  $$('.ph-edit').forEach(b=>b.onclick=()=>{const c=list.find(x=>x.id===b.dataset.id);if(c)phFill(c)});
+}
+$('#phSave').onclick=async()=>{const body={id:$('#phId').value.trim(),type:$('#phType').value,
+  tags:$('#phTags').value.split(/[,，、]+/).map(s=>s.trim()).filter(Boolean),
+  pattern:$('#phPattern').value.trim(),note:$('#phNote').value.trim(),enabled:$('#phEnabled').checked};
+  phNote('正在校验骨架…');try{const r=await api('/api/admin/phrase-cards',body);
+    phNote('已保存 '+r.card.id);renderAdmin();}
+  catch(e){phNote(e.message||'保存失败',true)}};
+$('#phReset').onclick=()=>{phFill({type:$('#phType').value});phNote('')};
+$('#phExtract').onclick=async()=>{const msg=$('#phExtractMsg'),box=$('#phCandidates');
+  msg.textContent='正在从默认模板抽象句式…';box.innerHTML='';
+  try{const r=await api('/api/admin/phrase-cards/extract',{source:'default'});
+    const cards=r.cards||[];
+    msg.textContent='提取到 '+cards.length+' 条候选';
+    box.innerHTML=cards.length?cards.map(c=>'<div style="border-top:1px solid var(--line);padding:6px 0">'+
+      '<span class="tag">'+esc(c.type)+'</span> '+esc(c.pattern)+
+      ' <button class="ph-adopt" data-id="'+esc(c.id)+'" style="margin-left:8px">采纳入库</button></div>').join(''):
+      '<div class="dim">无可提取句式。</div>';
+    $$('.ph-adopt').forEach(b=>b.onclick=async()=>{const c=cards.find(x=>x.id===b.dataset.id);if(!c)return;
+      try{const saved=await api('/api/admin/phrase-cards',c);phNote('已保存 '+saved.card.id);renderAdmin();b.disabled=true;b.textContent='已入库'}
+      catch(e){phNote(e.message||'保存失败',true)}});
+  }catch(e){msg.textContent=e.message||'提取失败'}
+};
+$('#tplUpload').onclick=async()=>{const file=$('#tplFile').files[0];
+  const msg=$('#tplMsg');msg.style.color='#b00';msg.textContent='';
+  if(!file){msg.textContent='请先选择 DOCX 文件';return}
+  const btn=$('#tplUpload');btn.disabled=true;btn.textContent='正在校验并替换…';
+  try{
+    const fd=new FormData();fd.append('file',file);fd.append('id','default');
+    fd.append('name',$('#tplName').value.trim()||'默认排版');
+    fd.append('description',$('#tplDesc').value.trim());
+    fd.append('category','默认');fd.append('rank','0');fd.append('score','0');
+    fd.append('enabled',$('#tplEnabled').checked?'true':'false');
+    const r=await fetch('/api/admin/resume-templates/upload',{method:'POST',body:fd,credentials:'same-origin'});
+    const d=await r.json();
+    if(!r.ok||!d.ok)throw new Error(d.message||d.error||'上传失败');
+    msg.style.color='#0d7f6d';msg.textContent='已替换默认模板 · slots：'+(d.meta.slots||[]).join('、');
+    $('#tplSlotsView').textContent='当前 slots（自动推导）：'+(d.meta.slots||[]).join('、');
+    renderAdmin();loadPolishTemplates();
+  }catch(e){msg.textContent=e.message||'上传失败'}
+  finally{btn.disabled=false;btn.textContent='上传并替换默认模板 ↗'}
+};
 /* ---- 管理员知识入库：本地 OCR / CSV 解析 / 面试素材 ---- */
 /* 管理员专属 OCR：仅用于把截图转成入库文本，与用户洞察解析入口互不影响。 */
 const KB_OCR_CDN='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
@@ -1996,7 +2152,7 @@ $('#kbFile').onchange=e=>{
   if(kbBlobUrl)URL.revokeObjectURL(kbBlobUrl);
   kbBlobUrl=URL.createObjectURL(f);
   $('#kbOcrNote').textContent=f.name+' · '+Math.max(1,Math.round(f.size/1024))+' KB · 仅在浏览器内存';
-  kbNote('图片已载入内存。点「本地 OCR 识别」写入文本框，核对后再入库。');
+  kbNote('图片已载入，点「本地 OCR 识别」');
 };
 $('#kbOcr').onclick=async()=>{
   if(kbBusy||!kbBlobUrl){kbNote('请先选择一张截图',true);return}
@@ -2007,8 +2163,8 @@ $('#kbOcr').onclick=async()=>{
     const text=String(((res&&res.data)||{}).text||'').replace(/\u00a0/g,' ').replace(/[ \t]+\n/g,'\n').trim();
     if(text.length<20){kbNote('识别文字太少，请换清晰截图或直接粘贴文本',true);return}
     const ta=$('#kbText');ta.value=ta.value.trim()?ta.value.trim()+'\n'+text:text;
-    kbNote('识别完成 · '+text.length+' 字，已写入文本框。请核对后勾选授权再入库——位图未上传、未保存。');
-  }catch(err){kbNote('本地 OCR 不可用（'+(err&&err.message||'unknown')+'）：可离线或 CDN 不可达。请直接粘贴文本；图片未被上传、未被保存。',true)}
+    kbNote('识别完成 · '+text.length+' 字');
+  }catch(err){kbNote('OCR 不可用：'+(err&&err.message||'unknown'),true)}
   finally{kbBusy=false;$('#kbOcr').disabled=false;$('#kbOcr').textContent='本地 OCR 识别 ↗'}
 };
 function parseCsv(data){
@@ -2037,7 +2193,7 @@ $('#kbCsv').onchange=async e=>{
     kbCsvText=parseCsv(await f.text());
     if(kbCsvText.length<20){kbNote('CSV 解析出的文本太少（需 ≥20 字）',true);return}
     const ta=$('#kbText');ta.value=ta.value.trim()?ta.value.trim()+'\n'+kbCsvText:kbCsvText;
-    kbNote('CSV 已解析为 '+kbCsvText.length+' 字并写入文本框（在浏览器本地完成，未上传）。请核对后入库。');
+    kbNote('CSV 已解析 · '+kbCsvText.length+' 字');
   }catch(err){kbNote('CSV 解析失败：'+String(err),true)}
 };
 $('#kbCsvBtn').onclick=()=>{
@@ -2061,9 +2217,8 @@ $('#kbIngest').onclick=async()=>{
     const d=await r.json().catch(()=>({}));
     if(!r.ok){msg.textContent='失败：'+(d.message||d.error||r.status);return}
     msg.style.color='#0a7a00';
-    msg.textContent='入库 Qdrant 成功 · '+d.chunks+' 个切片 / '+d.batches+' 批 · 后端 '+d.backend+' · 脱敏 '+d.pii_redacted+' 处 · '+(d.job_only?'仅岗位信息':'面试素材全文(已脱敏)');
-    $('#kbResult').innerHTML='<p style="margin:0 0 10px">入库完成：'+esc(d.chunks||0)+' 个切片，'+esc(d.batches||0)+' 批；脱敏 '+esc((d.pii_redacted!==undefined&&d.pii_redacted!==null)?d.pii_redacted:0)+' 处，'+(d.job_only?'仅保留岗位信息':'保留已脱敏面试素材')+'。</p><div>'+
-      tags({'记录编号':d.doc_id,'切片编号':(d.chunk_ids||[]).join(' / '),'后端':d.backend,'集合':d.collection,'入库方式':d.origin,'出境闸门':d.outbound_guard&&d.outbound_guard.guard_id?d.outbound_guard.guard_id+' · '+d.outbound_guard.points+' 条':'已通过'})+'</div>';
+    msg.textContent='已入库 · '+d.chunks+' 切片 · 脱敏 '+d.pii_redacted+' 处';
+    $('#kbResult').innerHTML='<p style="margin:0">'+esc(d.chunks||0)+' 切片 · '+esc(d.batches||0)+' 批 · 脱敏 '+esc((d.pii_redacted!==undefined&&d.pii_redacted!==null)?d.pii_redacted:0)+' 处</p>';
     $('#kbText').value='';$('#kbTitle').value='';$('#kbFile').value='';$('#kbCsv').value='';$('#kbAck').checked=false;$('#kbInterview').checked=false;kbCsvText='';
     if(kbBlobUrl){URL.revokeObjectURL(kbBlobUrl);kbBlobUrl=null}
   }catch(err){msg.textContent='请求失败：'+String(err)}
