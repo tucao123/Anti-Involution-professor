@@ -132,13 +132,15 @@ def main():
         ok("照片位留灰色占位框",
            "<v:rect" in doc_xml and "#D9D9D9" in doc_xml,
            "missing gray placeholder")
-        ok("模板保留分隔线 / 色块 / 装饰图组件", vml(raw) == (20, 1, 6, 5), str(vml(raw)))
+        ok("模板保留分隔线 / 装饰图组件", vml(raw) == (15, 1, 6, 0), str(vml(raw)))
         import re as _re
-        _self_shape = _re.search(r'<v:shape[^>]*id="WS_Shape_17"[^>]*>', doc_xml)
-        ok("标题黑块保持 VML 且锚定文字行（跨页不错位）",
-           bool(_self_shape) and
-           "mso-position-vertical-relative:text" in _self_shape.group(0) and
-           "margin-top:0pt" in _self_shape.group(0))
+        _title_tables = _re.findall(r'<w:tbl>.*?</w:tbl>', doc_xml, _re.S)
+        ok("五个标题黑块改为随文表格（跨页不错位）",
+           len(_title_tables) == 5 and
+           all('w:fill="1E1E1E"' in table and 'w:val="FFFFFF"' in table
+               for table in _title_tables) and
+           'WS_Shape_17' not in doc_xml,
+           "%d tables / shape17=%s" % (len(_title_tables), 'WS_Shape_17' in doc_xml))
         split_project = docx_template._split_project(
             "员工答疑机器人 2026年 7月 - 2026年 8月 技术栈：Python + LlamaIndex")
         ok("项目起止时间不被当成项目名分隔符",
@@ -149,7 +151,7 @@ def main():
             "• 主修课程：计算机组成原理、操作系统")
         ok("教育行去掉残留项目符号并恢复分列",
            len(edu) == 2 and "•" not in edu[0] and "\t" in edu[0], str(edu))
-        title_paras = [p for p in Document(io.BytesIO(raw)).paragraphs if "\t" in p.text]
+        all_paras = list(docx_template._paragraphs(Document(io.BytesIO(raw))))
         expected_titles = (
             ("个人简历", "PERSONAL RESUME"),
             ("教育背景", "Educational background"),
@@ -158,13 +160,16 @@ def main():
             ("荣誉证书", "Certificate"),
             ("自我评价", "Self-evaluation"),
         )
+        def has_title(zh: str, en: str) -> bool:
+            zh_bold = any(zh in p.text and any(r.bold for r in p.runs if zh in r.text)
+                          for p in all_paras)
+            en_bold = any(en in p.text and any(r.bold for r in p.runs if en in r.text)
+                          for p in all_paras)
+            return zh_bold and en_bold
         ok("每个标题带原版英文且中英文均加粗",
-           all(any(p.text.strip().startswith(zh) and en in p.text and
-                   any(r.bold for r in p.runs if r.text.strip().startswith(("个人简历", zh)) or en in r.text)
-                   for p in title_paras)
-               for zh, en in expected_titles),
+           all(has_title(zh, en) for zh, en in expected_titles),
            str([(p.text[:34], [(r.text[:12], r.bold) for r in p.runs if r.text.strip()])
-                 for p in title_paras]))
+                 for p in all_paras if p.text.strip() and len(p.text) < 40]))
         filled = docx_template.render(raw, {
             "name": "测试甲", "contact": "13800000009", "email": "a@example.com",
             "school": "测试大学", "age": "22岁", "politics": "共青团员",
@@ -180,6 +185,18 @@ def main():
         ok("填充后无残留占位符", "{{" not in "".join(
             p.text for p in docx_template._paragraphs(Document(io.BytesIO(filled)))))
         ok("填充不吞掉模板组件", vml(filled) == vml(raw), "%s -> %s" % (vml(raw), vml(filled)))
+        empty_sections = docx_template.render(raw, {
+            "name": "测试乙", "contact": "13800000009", "email": "a@example.com",
+            "school": "测试大学", "age": "22岁", "politics": "",
+            "target_role": "后端工程师", "education": "2023\t测试大学\t计算机",
+            "experiences": ["经历一：做了事情"], "projects": [], "certificates": [],
+            "summary": "熟悉 Python", "skills": "Python"}, hide_empty=True)
+        empty_doc = Document(io.BytesIO(empty_sections))
+        title_texts = [table.cell(0, 0).text for table in empty_doc.tables]
+        ok("空章节的表格标题整块移除（不留空黑块）",
+           "项目经历" not in title_texts and "荣誉证书" not in title_texts and
+           "教育背景" in title_texts and "自我评价" in title_texts,
+           str(title_texts))
         multi = docx_template.render(raw, RESUMES[2])
         ok("多段列表展开不复制 / 丢失组件", vml(multi) == vml(raw),
            "%s -> %s" % (vml(raw), vml(multi)))

@@ -14,6 +14,8 @@ import re
 import zipfile
 from typing import Any, Iterator
 
+from lxml import etree
+
 TOKEN = re.compile(r"{{\s*([A-Za-z_][A-Za-z0-9_]*)\s*}}")
 # 可展开成多段的字段：经历 / 项目 / 证书由解析直接给列表，教育 / 技能 / 简介
 # 在导出边界按行拆分后转成列表（见 routers/resume_templates.py）。渲染引擎只认列表，
@@ -279,26 +281,72 @@ def _hide_paragraph(paragraph: Any) -> None:
 
 
 def hide_empty_sections(doc: Any, fields: dict[str, Any]) -> None:
-    """字段为空时隐藏对应章节标题与占位符段落（只调度显隐，不改样式与内容）。
+    """字段为空时隐藏对应章节：文字设为隐藏，表格黑块标题整块移除。
 
-    只处理正文段落：顶部信息表里的基本信息始终显示。标题识别用「占位符段落
+    只处理正文：顶部信息表里的基本信息始终显示。标题识别用「占位符段落
     之前最近的一行短中文」，不依赖硬编码章节名，适配管理员替换的新模板。
+    标题可能已表格化（blue_photo_free 的黑块标题），因此按正文块而非只按
+    段落倒查；表格标题与它前面的空距段落一起隐藏。
     """
-    paragraphs = list(doc.paragraphs)
-    for index, paragraph in enumerate(paragraphs):
-        tokens = TOKEN.findall("".join(run.text for run in paragraph.runs))
+    from docx.oxml.ns import qn
+    from docx.text.paragraph import Paragraph
+
+    def block_text(element: Any) -> str:
+        return "".join(node.text or "" for node in element.iter(qn("w:t")))
+
+    def hide_block(element: Any) -> None:
+        parent = element.getparent()
+        # 表格标题的黑底是单元格底纹，单靠 w:vanish 只会藏字、留下空黑块；
+        # 空章节直接把标题表格和它前面的空距段落从正文移除。
+        if element.tag == qn("w:tbl") and any(
+                node.get(qn("w:fill")) == "1E1E1E"
+                for node in element.iter(qn("w:shd"))):
+            if parent is not None:
+                parent.remove(element)
+            return
+        if element.tag == qn("w:p"):
+            if not block_text(element).strip():
+                if parent is not None:
+                    parent.remove(element)
+                return
+            _hide_paragraph(Paragraph(element, doc))
+            return
+        for run in element.iter(qn("w:r")):
+            rpr = run.find(qn("w:rPr"))
+            if rpr is None:
+                rpr = etree.SubElement(run, qn("w:rPr"))
+            if rpr.find(qn("w:vanish")) is None:
+                rpr.append(etree.Element(qn("w:vanish")))
+
+    blocks = [element for element in doc.element.body.iterchildren()
+              if element.tag in (qn("w:p"), qn("w:tbl"))]
+    for index, block in enumerate(blocks):
+        if block.tag != qn("w:p"):
+            continue
+        tokens = TOKEN.findall(block_text(block))
         if len(tokens) != 1 or _value(fields, tokens[0]).strip():
             continue
-        _hide_paragraph(paragraph)
-        for previous in reversed(paragraphs[:index]):
-            # 标题可能是「中文\tEnglish」；只取中文部分判定短标题，英文副标题不影响隐藏。
-            title = previous.text.strip().split("\t", 1)[0].strip()
+        hide_block(block)
+        for previous_index in range(index - 1, -1, -1):
+            previous = blocks[previous_index]
+            title = block_text(previous).strip()
             if not title:
+                # 表格标题前的空距段落与标题一起消失，不留一块空白。
+                hide_block(previous)
                 continue
             if TOKEN.search(title):
                 break
-            if len(title) <= 12:
-                _hide_paragraph(previous)
+            # 段落标题用「中文\tEnglish」的短中文判定；表格标题没有制表符，
+            # 改为认黑底单元格，避免把「中文标题 + 英文副标题」整串当正文放过。
+            is_title_table = (
+                previous.tag == qn("w:tbl") and
+                any(node.get(qn("w:fill")) == "1E1E1E"
+                    for node in previous.iter(qn("w:shd")))
+            )
+            if is_title_table or len(title.split("\t", 1)[0].strip()) <= 12:
+                hide_block(previous)
+                if previous_index > 0 and not block_text(blocks[previous_index - 1]).strip():
+                    hide_block(blocks[previous_index - 1])
             break
 
 

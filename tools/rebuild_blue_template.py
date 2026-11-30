@@ -18,13 +18,29 @@ sys.path.insert(0, str(ROOT))
 from docx import Document  # noqa: E402
 from docx.oxml.ns import qn  # noqa: E402
 from docx.shared import Cm, Pt  # noqa: E402
+from lxml import etree  # noqa: E402
 
 import docx_template  # noqa: E402
 import resume_templates  # noqa: E402
 
 SOURCE = Path(r"C:\Users\tucado\Desktop\测试简历.docx")
 NS_V = "{urn:schemas-microsoft-com:vml}"
+NS_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 R_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+
+# 章节标题：中文 → 原版英文。标题黑块原本是浮动 VML，跨页后会与文字脱节；
+# 改成随文字流动的单行表格：左单元格黑底白字，右单元格原版英文，行高继承原件。
+SECTION_TITLES = {
+    "教育背景": "Educational background",
+    "项目经历": "Project experience",
+    "校园经历": "Campus experience",
+    "荣誉证书": "Certificate",
+    "自我评价": "Self-evaluation",
+}
+TITLE_LEFT_TWIPS = 1894       # 94.71pt，与原版黑块同宽
+TITLE_ROW_TWIPS = 10656       # 页面正文宽 11486 - 左缩进 830
+TITLE_LEFT_INDENT = 830
+TITLE_ROW_HEIGHT = 564        # 28.2pt，与原版黑块同高
 
 # 段落号对应完好原件；每段：目标槽位 + 正文字号 + 左缩进(cm) + 对齐。
 # 所有正文槽位统一左缩进 / 右缩进 / 左对齐，避免项目经历比其它章节整体右移。
@@ -84,6 +100,96 @@ def put_slot(paragraph, token: str, size: int, align: str, indent: float) -> Non
         "left": WD_ALIGN_PARAGRAPH.LEFT,
         "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
     }[align]
+
+
+def _w(tag: str, **attrs: str):
+    element = etree.Element(NS_W + tag)
+    for key, value in attrs.items():
+        element.set(NS_W + key, str(value))
+    return element
+
+
+def tableize_section_titles(doc) -> int:
+    """把五个浮动黑块标题换成表格标题，任何简历、任何分页都不会错位。
+
+    保留原版 run（字体/字号/加粗/颜色）和段前间距，只改变承载容器：
+    spacer 段落承接原来的段前距离，表格左格是黑块，右格是英文副标题。
+    """
+    converted = 0
+    for paragraph in list(doc.element.iter(NS_W + "p")):
+        runs = [run for run in paragraph.findall(NS_W + "r")]
+        texts = ["".join(t.text or "" for t in run.findall(NS_W + "t")).strip()
+                 for run in runs]
+        zh_index = next((i for i, text in enumerate(texts) if text in SECTION_TITLES), None)
+        if zh_index is None:
+            continue
+        english = SECTION_TITLES[texts[zh_index]]
+        if english not in texts:
+            continue
+        en_index = texts.index(english)
+
+        parent = paragraph.getparent()
+        position = parent.index(paragraph)
+        spacing = paragraph.find(NS_W + "pPr/" + NS_W + "spacing")
+        before = spacing.get(NS_W + "before", "0") if spacing is not None else "0"
+
+        spacer = _w("p")
+        spacer_pr = _w("pPr")
+        spacer_pr.append(_w("spacing", before=before, after=0, line=1, lineRule="exact"))
+        spacer.append(spacer_pr)
+        spacer_run = _w("r")
+        spacer_run.append(_w("rPr"))
+        spacer_run.find(NS_W + "rPr").append(_w("sz", val=2))
+        spacer.append(spacer_run)
+
+        table = _w("tbl")
+        table_pr = _w("tblPr")
+        table_pr.append(_w("tblW", w=TITLE_ROW_TWIPS, type="dxa"))
+        table_pr.append(_w("tblInd", w=TITLE_LEFT_INDENT, type="dxa"))
+        table_pr.append(_w("tblLayout", type="fixed"))
+        borders = _w("tblBorders")
+        for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+            borders.append(_w(side, val="nil"))
+        table_pr.append(borders)
+        margins = _w("tblCellMar")
+        for side in ("top", "left", "bottom", "right"):
+            margins.append(_w(side, w=0, type="dxa"))
+        table_pr.append(margins)
+        table.append(table_pr)
+        grid = _w("tblGrid")
+        grid.append(_w("gridCol", w=TITLE_LEFT_TWIPS))
+        grid.append(_w("gridCol", w=TITLE_ROW_TWIPS - TITLE_LEFT_TWIPS))
+        table.append(grid)
+
+        row = _w("tr")
+        row.append(_w("trPr"))
+        for width, index, align, shaded in (
+            (TITLE_LEFT_TWIPS, zh_index, "left", True),
+            (TITLE_ROW_TWIPS - TITLE_LEFT_TWIPS, en_index, "right", False),
+        ):
+            cell = _w("tc")
+            cell_pr = _w("tcPr")
+            cell_pr.append(_w("tcW", w=width, type="dxa"))
+            if shaded:
+                cell_pr.append(_w("shd", val="clear", fill="1E1E1E"))
+            cell_pr.append(_w("vAlign", val="center"))
+            cell.append(cell_pr)
+            cell_paragraph = _w("p")
+            cell_ppr = _w("pPr")
+            cell_ppr.append(_w("jc", val=align))
+            cell_ppr.append(_w("spacing", before=0, after=0,
+                               line=TITLE_ROW_HEIGHT, lineRule="exact"))
+            cell_paragraph.append(cell_ppr)
+            cell_paragraph.append(copy.deepcopy(runs[index]))
+            cell.append(cell_paragraph)
+            row.append(cell)
+        table.append(row)
+
+        parent.insert(position, spacer)
+        parent.insert(position + 1, table)
+        parent.remove(paragraph)
+        converted += 1
+    return converted
 
 
 def main() -> None:
@@ -176,7 +282,6 @@ def main() -> None:
             break
     drop_image("Depth2", "证件照")
     if photo_pict is not None:
-        from lxml import etree
         rect = etree.Element(NS_V + "rect")
         rect.set("style", photo_style)
         rect.set("alt", "照片占位框")
@@ -187,13 +292,9 @@ def main() -> None:
         photo_pict.append(rect)
     # 4×41pt 的竖排点状图会落在校园经历左侧，渲染成莫名其妙的黑点，去掉。
     drop_image("Merge3Paths", "竖排点状装饰")
-    # 自我评价标题的黑块锚定在段落上时，跨页会错位盖住标题；改成锚定文字行。
-    for shape in doc.element.iter(NS_V + "shape"):
-        if "WS_Shape_17" in shape.get("id", ""):
-            shape.set("style", shape.get("style", "").replace(
-                "mso-position-vertical-relative:paragraph;margin-top:10.58pt",
-                "mso-position-vertical-relative:text;margin-top:0pt"))
-            break
+    # 浮动黑块跨页会与文字脱节，五个章节标题统一改成随文字流动的表格。
+    converted = tableize_section_titles(doc)
+    assert converted == len(SECTION_TITLES), "标题表格化数量异常：%d" % converted
 
     buffer = io.BytesIO()
     doc.save(buffer)
@@ -205,7 +306,7 @@ def main() -> None:
             "education", "projects", "experiences", "certificates", "summary"} <= set(slots)
     meta = resume_templates.save_docx({
         "id": "blue_photo_free", "name": "蓝色单页 · 无照片版",
-        "description": "由测试简历原件提取 · 去证件照 · 槽位继承原件正文格式 · 保留原版组件",
+        "description": "由测试简历原件提取 · 去证件照 · 槽位继承原件正文格式 · 标题改为随文表格不跨页错位",
         "category": "经典单栏", "rank": 999, "score": 999, "enabled": True,
     }, clean)
     print("imported", meta["slots"])
