@@ -249,8 +249,8 @@ def main():
         ok("已删除重复控件 #" + control, ('id="' + control + '"') not in HTML)
     resume_view = HTML.split('id="view-resume"')[1].split('id="view-insight"')[0]
     insight_view = HTML.split('id="view-insight"')[1].split('id="view-learning"')[0]
-    ok("解析入口位于简历润色页", HTML.count('class="btn btn-ghost geo parse-drop"') == 1
-       and 'id="inParse"' in resume_view and 'parse-drop' in resume_view)
+    ok("解析入口位于简历润色页", 'id="inParse"' in resume_view and 'parse-drop' in resume_view
+       and 'id="kbParse"' not in resume_view)
     ok("洞察页不再放解析按钮", 'id="inParse"' not in insight_view
        and 'id="inText"' not in insight_view and 'id="inResume"' not in insight_view)
     ok("解析结果回填润色页且洞察页不重复展示",

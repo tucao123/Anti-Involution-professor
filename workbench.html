@@ -557,10 +557,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
               <div class="field"><label>学历</label><input type="text" id="insEdu" placeholder="例：本科"></div>
             </div>
             <div class="field"><label>技能方向</label><input type="text" id="insSkills" placeholder="例：Python、SQL、机器学习"></div>
-            <div class="grid2">
-              <div class="field"><label>证书</label><input type="text" id="insCerts" placeholder="例：ACP 认证、CET-4"></div>
-              <div class="field"><label>荣誉 / 奖项</label><input type="text" id="insHonors" placeholder="例：校级一等奖学金"></div>
-            </div>
+            <div class="field"><label>证书 / 荣誉（逗号分隔）</label><input type="text" id="insCerts" placeholder="例：大学英语四级、校级一等奖学金"></div>
             <div class="field"><label>项目 / 实习经历</label><textarea id="insResume" rows="3" placeholder="例：数据看板，SQL 建模，产出 3 张图表"></textarea></div>
             <div class="field"><label>目标 JD（可留空）</label><textarea id="insJds" rows="3" placeholder="空行分隔多个 JD"></textarea></div>
             <div class="dim" style="font-size:11px;line-height:1.7;border:none;padding:6px 0;margin:2px 0 8px"><span id="insParseNote"></span></div>
@@ -753,15 +750,15 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
                 <label>岗位文本</label>
                 <textarea id="kbText" rows="8" placeholder="粘贴岗位职责 / STAR 案例；服务端先脱敏再过滤。"></textarea>
               </div>
-              <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-                <input type="file" id="kbFile" accept="image/png,image/jpeg,image/webp,image/bmp" style="font-size:12px;max-width:250px">
-                <button class="btn btn-ghost geo" id="kbOcr" type="button">本地 OCR 识别 ↗</button>
+              <div style="display:flex;gap:12px;align-items:stretch;flex-wrap:wrap;margin-bottom:10px">
+                <input type="file" id="kbPick" accept="image/png,image/jpeg,image/webp,image/bmp,.csv,text/csv" style="display:none">
+                <button class="btn btn-ghost geo parse-drop" id="kbParse" type="button" title="选择文件、拖入或点击解析">
+                  <span class="pd-main" id="kbParseMain">解析文件 ↗</span>
+                  <span class="pd-sub" id="kbParseSub">图片 ≤8MB / CSV ≤2MB · 点击或拖入，本地解析</span>
+                  <span class="pd-clear" id="kbClear" title="清除已选文件" style="display:none">×</span>
+                </button>
               </div>
-              <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-                <input type="file" id="kbCsv" accept=".csv,text/csv" style="font-size:12px;max-width:250px">
-                <button class="btn btn-ghost geo" id="kbCsvBtn" type="button">解析 CSV ↗</button>
-                <span id="kbOcrNote" style="font-size:11px;color:var(--gray)">图片 ≤ 8MB · CSV ≤ 2MB · 本地解析</span>
-              </div>
+              <div id="kbOcrNote" style="font-size:11px;color:var(--gray);margin:-4px 0 10px">图片走浏览器本地 OCR · CSV 本地解析 · 均不上传原文件</div>
               <label class="consent"><input type="checkbox" id="kbInterview"><span>作为面试素材入库</span></label>
               <label class="consent"><input type="checkbox" id="kbAck"><span>确认有权使用，信息先脱敏</span></label>
               <button class="btn btn-acid geo" id="kbIngest" type="button">入库 Qdrant ↗</button>
@@ -908,7 +905,7 @@ function typedAnswer(el,minLen){
 }
 /* 生成洞察前确认"用户真的填了"：所有字段为空、或只是照抄灰色示例时拦下。
    insJds 允许留空(用国内样本兜底)，但它也是可填字段——只要任一字段有真实内容即可放行。 */
-const INSIGHT_INPUT_IDS=['insTargetRole','insSalary','insMajor','insEdu','insSkills','insCerts','insHonors','insResume','insJds'];
+const INSIGHT_INPUT_IDS=['insTargetRole','insSalary','insMajor','insEdu','insSkills','insCerts','insResume','insJds'];
 function hasRealInsightInput(){
   return INSIGHT_INPUT_IDS.some(id=>{
     const el=$('#'+id);
@@ -1201,7 +1198,6 @@ $('#insRun').onclick=async()=>{
           education:$('#insEdu').value.trim(),
           skills:$('#insSkills').value.trim(),
           certificates:$('#insCerts').value.trim(),
-          honors:$('#insHonors').value.trim(),
           experience:$('#insResume').value.trim()
         },
         materials,
@@ -1322,7 +1318,7 @@ function expertContextFromInputs(){
   const p=lastProfile||{},parts=[];
   const v=id=>{const e=$(id);return e?String(e.value||'').trim():''};
   const role=v('#insTargetRole'), exp=v('#insResume'), major=v('#insMajor'), salary=v('#insSalary');
-  const edu=v('#insEdu'), skills=v('#insSkills'), certs=v('#insCerts'), honors=v('#insHonors');
+  const edu=v('#insEdu'), skills=v('#insSkills'), certs=v('#insCerts');
   if(role)parts.push('求职意向：'+role);
   if(salary)parts.push('薪资意向（用户自填）：'+salary);
   else if(p.salary_expectation)parts.push('薪资意向（用户自填）：'+p.salary_expectation);
@@ -1330,10 +1326,9 @@ function expertContextFromInputs(){
   if(edu)parts.push('学历：'+edu);
   else if(p.education)parts.push('学历：'+p.education);
   if(exp)parts.push('项目/实习上下文：'+exp.slice(0,400));
-  if(certs)parts.push('证书：'+certs.slice(0,120));
-  else if(Array.isArray(p.certificates)&&p.certificates.length)parts.push('证书：'+p.certificates.slice(0,8).join('、'));
-  if(honors)parts.push('荣誉/奖项：'+honors.slice(0,120));
-  else if(Array.isArray(p.honors)&&p.honors.length)parts.push('荣誉/奖项：'+p.honors.slice(0,6).join('、'));
+  if(certs)parts.push('证书/荣誉：'+certs.slice(0,120));
+  else if(Array.isArray(p.certificates)&&p.certificates.length)parts.push('证书/荣誉：'+p.certificates.slice(0,8).join('、'));
+  else if(Array.isArray(p.honors)&&p.honors.length)parts.push('证书/荣誉：'+p.honors.slice(0,6).join('、'));
   if(skills)parts.push('技能方向：'+skills.slice(0,120));
   else if(Array.isArray(p.skill_areas)&&p.skill_areas.length)parts.push('技能方向：'+p.skill_areas.slice(0,8).map(s=>s.name).join('、'));
   return parts.join('；').slice(0,1200);
@@ -1347,6 +1342,7 @@ function renderParseResult(d){
     (p.skill_areas||[]).slice(0,8).map(s=>s.name).join('、');
   const certs=(p.certificates||[]).slice(0,10).join('、');
   const honors=(p.honors||[]).slice(0,8).join('、');
+  const certHonors=[certs,honors].filter(Boolean).join('、');
   // 后端已把「工作经历」与「项目经历」拆成两个数组；一个条目压成一行，
   // 内部「技术栈 / 职责」换行不能再被 rpLines 拆成新条目（否则会超出 20 条上限）。
   const oneLine=a=>(Array.isArray(a)?a:[]).filter(Boolean).slice(0,20)
@@ -1363,8 +1359,7 @@ function renderParseResult(d){
   autoSet('#insMajor',p.major,'major');
   autoSet('#insEdu',p.education,'edu');
   autoSet('#insSkills',skills,'skills');
-  autoSet('#insCerts',certs,'certs');
-  autoSet('#insHonors',honors,'honors');
+  autoSet('#insCerts',certHonors,'certs');
   autoSet('#insResume',exp,'resume');
   // 全站唯一解析入口的结果同时回填简历润色页；手改过的字段不覆盖（autoSet 保护）。
   // 身份 / 自述走独立通道 d.resume_identity，不来自画像字段。
@@ -1401,7 +1396,7 @@ function renderParseResult(d){
     if(note){
       const parts=[role&&'求职意向',p.salary_expectation&&'薪资意向',p.major&&'专业',
         p.education&&'学历',works.length&&'工作 / 实习',projs.length&&'项目经历',
-        certs&&'证书',honors&&'荣誉',skills&&'技能方向'].filter(Boolean);
+        certHonors&&'证书/荣誉',skills&&'技能方向'].filter(Boolean);
       note.textContent=(parts.length?('已填入 '+parts.join('、')):'可手动填写')+
         '；身份信息已回填润色页（仅本机）'+
         ((d.parse_warnings||[]).length?'；'+d.parse_warnings.join('；'):'');
@@ -1532,6 +1527,7 @@ $('#inSaveMat').onclick=()=>{
 
 /* ---- 02 定向学习（缺口来自洞察对齐；勾选进度只存本机） ---- */
 let INSIGHT=null;              // 最近一次洞察结果提炼出的缺口：{gaps,source,role,major,at}
+let LR_STACKS=[],LR_NOTE='';   // 定向学习最近一次技术栈方向，供 AI 辅导上下文快照引用
 const LR_AUTO={};              // 记录上次自动写入的缺口，重生成洞察时以最新结果同步
 function syncLearning(){
   if(!INSIGHT)return;
@@ -1581,6 +1577,8 @@ $('#lrGen').onclick=async()=>{
     if(lrErr)throw new Error(lrErr);
     if(!data||!Array.isArray(data.stacks)||!data.stacks.length)throw new Error('学习方向生成失败，请重试');
     const stacks=data.stacks.slice(0,8);
+    LR_STACKS=stacks.map(s=>({name:String(s.name||'').slice(0,40),why:String(s.why||'').slice(0,160),step:Number(s.step)||1}));
+    LR_NOTE=String(data.note||'').slice(0,260);
     // 按 step 分组：同一步并行共行，步骤之间用箭头纵向连接
     const groups={};
     stacks.forEach((s,i)=>{const st=Math.max(1,Math.min(8,Number(s.step)||i+1));(groups[st]=groups[st]||[]).push({s,i})});
@@ -1738,6 +1736,7 @@ async function finishIv(){
   ivStage('');
   const advice=report&&report.data?report.data.advice:['结构：每题按背景→动作→结果三段讲。','证据：给一个可核对的产出或指标。','复盘：准备一条你主动收敛范围的判断。'];
   const anchors=report&&report.data?report.data.anchors:['把「负责数据分析」改成「用 SQL 汇总三个月订单，输出区域看板」。'];
+  IV.report={advice:advice.slice(0,6),anchors:anchors.slice(0,5),at:Date.now()};
   const bars=IV.qa.map((x,i)=>'<div class="dim"><b>第 '+(i+1)+' 题</b>结构 '+Math.min(5,3+(x.a.length>60?1:0))+'/5 · 证据 '+Math.min(5,2+(/\d|%|结果|提升|完成/.test(x.a)?2:0))+'/5</div>').join('');
   $('#ivResult').insertAdjacentHTML('beforeend','<div class="card"><div class="meta" style="margin-bottom:16px">面试报告</div>'+
     (IV.gaps.length?'<div class="dim" style="color:var(--acid);border-color:var(--acid)">对照洞察缺口：'+esc(IV.gaps.join('；'))+'</div>':'')+
@@ -1838,7 +1837,41 @@ window.addEventListener('resize',()=>{
   drawerEl.style.left=clamp(parseFloat(drawerEl.style.left),8,Math.max(8,window.innerWidth-r.width-8))+'px';
   drawerEl.style.top=clamp(parseFloat(drawerEl.style.top),8,Math.max(8,window.innerHeight-r.height-8))+'px';
 });
-let coachSid=null, coachHist=[], coachMats=[];
+let coachSid=null, coachHist=[], coachMats=[], coachDocs=[];
+/* AI 辅导上下文快照：仅内存，刷新即消失；只存结构化摘要，不写 localStorage、不落盘。
+   各功能产出时更新，作为检索条件与回答证据；用户简历 / 对话原文永不进向量库。 */
+const COACH_CTX={profile_summary:{},app_context:{},history:[]};
+function coachCtxRefresh(){
+  const v=id=>{const e=$(id);return e?String(e.value||'').trim():''};
+  COACH_CTX.profile_summary={target_role:v('#insTargetRole'),major:v('#insMajor'),
+    education:v('#insEdu'),skills:parsedSkillNames().slice(0,12),role:v('#rpRole')};
+  const app={target_role:v('#insTargetRole'),career_context:expertContextFromInputs()};
+  if(INSIGHT){app.gaps=(INSIGHT.gaps||[]).slice(0,8);app.reading=String(INSIGHT.reading||'').slice(0,180);
+    app.career_context=INSIGHT.career_context||app.career_context;
+    app.materials=(INSIGHT.materials||[]).slice(0,6).map(m=>({title:String(m.title||'').slice(0,120),kind:m.kind||''}));}
+  if(LR_STACKS.length){app.stacks=LR_STACKS.slice(0,8);app.note=LR_NOTE;}
+  if(IV){const iv={stage:IV.stages?IV.stages[IV.stage]||'':''};
+    if(IV.qa.length){const last=IV.qa[IV.qa.length-1];iv.current_question=String(last.q||'').slice(0,160);
+      iv.qa=IV.qa.slice(-4).map(x=>({q:String(x.q||'').slice(0,120),feedback:String(x.feedback||'').slice(0,160)}));}
+    if(IV.report){iv.report_advice=(IV.report.advice||[]).slice(0,6);iv.anchors=(IV.report.anchors||[]).slice(0,5);}
+    app.interview=iv;}
+  if(RP&&Array.isArray(RP.diagnostics)){app.diagnostics=RP.diagnostics.slice(0,6)
+    .map(d=>({suggestion:String(d.suggestion||'').slice(0,120),actionable:!!d.actionable}));}
+  COACH_CTX.app_context=app;
+  return COACH_CTX;
+}
+function coachRouteIntent(msg,ctx){
+  const text=String(msg||'').toLowerCase();
+  const hit=ws=>ws.some(w=>text.includes(w));
+  const stacks=((ctx&&ctx.app_context&&ctx.app_context.stacks)||[]).map(s=>s.name).filter(Boolean);
+  const skills=((ctx&&ctx.profile_summary&&ctx.profile_summary.skills)||[]).slice(0,8);
+  let intent='general';
+  if(hit(['文档','官方链接','官方文档','资料','看什么','怎么学','学什么','学习顺序','先学哪']))intent='docs';
+  else if(hit(['岗位要求','jd','职责','技能要求','要什么','招人要求']))intent='job';
+  else if(hit(['这题','刚才回答','刚才面试','面试报告','面试','追问','自我介绍','怎么答','模拟面','回答']))intent='interview';
+  else if(hit(['我的项目','这个项目','我做的那个','项目怎么']))intent='project';
+  return {intent:intent,slots:Array.from(new Set(stacks.concat(skills))).slice(0,12),source:'local-rules'};
+}
 async function coachSay(text,who){
   const log=$('#coachLog');
   if(log.querySelector('.empty'))log.innerHTML='';
@@ -1851,28 +1884,50 @@ $('#coachSend').onclick=async()=>{
   await coachSay(msg,'你');$('#coachMsg').value='';
   const wait=await coachSay('思考中…','辅导');
   try{
-    // 岗位专家 RAG：与洞察同一套岗位材料索引检索 / 融合重排 / 脱敏证据
+    // 本地规则输出结构化意图；只发摘要，不发简历 / 对话原文作为意图字段。
+    coachCtxRefresh();
+    const route=coachRouteIntent(msg,COACH_CTX);
+    const ctx=expertContextFromInputs();
+    const project=String($('#ivProj').value||'').trim().slice(0,600);
     let rag=null;
     try{
       rag=await api('/api/expert/context',{
-        agent:'coach', target_role:$('#insTargetRole').value.trim(),
+        agent:'coach', intent:route.intent,
+        target_role:$('#insTargetRole').value.trim(),
         major:$('#insMajor').value.trim(), focus:msg.slice(0,120),
-        skills:parsedSkillNames(),
-        experience:expertContextFromInputs(), jds:[], top_k:4});
+        skills:parsedSkillNames(), stacks:route.slots.slice(0,12),
+        project:project, experience:ctx, jds:[], top_k:4});
     }catch(e){rag=null;toast(ragNotice(e,'辅导'))}
     coachMats=(rag&&rag.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score}));
-    const ctx=expertContextFromInputs();
+    coachDocs=(rag&&Array.isArray(rag.docs)?rag.docs:[]).filter(d=>d&&d.url&&/^https?:\/\//.test(d.url));
     let replied=false;
     try{
-      // 优先走岗位专家 agent（用户自带 LLM / 服务端 qwen）
+      // 优先走个人上下文驱动的辅导 agent（用户自带 LLM / 服务端 qwen）
       const d=await api('/api/llm',{task:'coach',payload:{
-        message:msg.slice(0,400), career_context:ctx, intent:msg.slice(0,120),
-        history:coachHist.slice(-6), materials:coachMats}});
+        message:msg.slice(0,400), career_context:ctx,
+        intent:route.intent, app_context:COACH_CTX, project:project,
+        history:coachHist.slice(-6), materials:coachMats, docs:coachDocs}});
       if(d&&d.data&&d.data.answer){
         wait.querySelector('span').textContent=d.data.answer;
-        const acts=(d.data.focus||[]).filter(Boolean);
-        if(acts.length)wait.insertAdjacentHTML('afterend','<div class="card" style="font-size:11px;color:var(--gray)">本周动作：'+esc(acts.join(' · '))+'</div>');
-        $('#coachMeta').textContent='岗位专家 · '+(d.model||'')+' · 检索 '+coachMats.length+' 条';
+        const ev=d.data.trace||{},docs=Array.isArray(d.data.docs)?d.data.docs:[];
+        // focus 只在 job / general 的计划类问题出现，其它意图不显示「本周动作」。
+        const acts=(route.intent==='job'||route.intent==='general')?(d.data.focus||[]).filter(Boolean):[];
+        if(acts.length)wait.insertAdjacentHTML('afterend',
+          '<div class="card" style="font-size:11px;color:var(--gray)">本周动作：'+esc(acts.join(' · '))+'</div>');
+        if(docs.length)wait.insertAdjacentHTML('afterend','<div class="card" style="font-size:11px">'+
+          '<div class="meta" style="margin-bottom:8px">官方文档入口</div>'+
+          docs.map(x=>'<div><a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+esc(x.title)+' ↗</a>'+
+            (x.why?'<span style="color:var(--gray)"> · '+esc(x.why)+'</span>':'')+'</div>').join('')+'</div>');
+        const evTitles=(d.data.evidence||[]).map(e=>e.title).filter(Boolean);
+        if(evTitles.length)wait.insertAdjacentHTML('afterend',
+          '<div class="card" style="font-size:11px;color:var(--gray)">依据：'+esc(evTitles.join('、'))+'</div>');
+        $('#coachMeta').textContent='岗位专家 · '+(d.model||'')+' · '+route.intent+
+          ' · 证据 '+Number(ev.retrieved||coachMats.length)+' 条'+(docs.length?' · 官方入口 '+docs.length:'');
+        // 会话回流只存结构化摘要：意图 / 证据标题 / 回答摘要，不存用户原话。
+        COACH_CTX.history.push({q:msg.slice(0,80),intent:route.intent,
+          evidence_titles:coachMats.slice(0,4).map(m=>m.title),
+          answer_summary:String(d.data.answer).slice(0,140),at:Date.now()});
+        COACH_CTX.history=COACH_CTX.history.slice(-6);
         replied=true;
       }
     }catch(e){/* llm 未启用时降级本地规则引擎 */}
@@ -1880,14 +1935,14 @@ $('#coachSend').onclick=async()=>{
       const d=await api('/api/coach/chat',{session_id:coachSid||undefined,message:msg,purpose_ack:true});
       coachSid=d.session_id;
       wait.querySelector('span').textContent=d.reply;
-      $('#coachMeta').textContent='本地规则 · 第 '+d.turn+' 轮';
+      $('#coachMeta').textContent='本地规则 · '+route.intent+' · 第 '+d.turn+' 轮';
     }
-    coachHist.push({q:msg,a:wait.querySelector('span').textContent});
+    coachHist.push({q:msg.slice(0,120),a:wait.querySelector('span').textContent});
   }catch(e){wait.querySelector('span').textContent='对话失败：'+e.message}
 };
 $('#coachClear').onclick=async()=>{
   if(coachSid){try{await api('/api/coach/delete',{session_id:coachSid})}catch(e){}}
-  coachSid=null;coachHist=[];coachMats=[];
+  coachSid=null;coachHist=[];coachMats=[];coachDocs=[];COACH_CTX.history=[];
   $('#coachLog').innerHTML='<div class="empty">会话已清除。</div>';
   $('#coachMeta').textContent='';toast('已清除会话');
 };
@@ -2189,30 +2244,30 @@ function loadOcr(){
     document.head.appendChild(s);
   });
 }
-let kbBlobUrl=null,kbCsvText='',kbBusy=false;
+let kbBlobUrl=null,kbPicked=null,kbParsedText='',kbOrigin='admin_text',kbBusy=false;
 function kbNote(msg,warn){const el=$('#kbMsg');el.textContent=msg;el.style.color=warn?'#b00':'#0a7a00'}
-$('#kbFile').onchange=e=>{
-  const f=e.target.files&&e.target.files[0];if(!f)return;
-  if(!/^image\/(png|jpeg|webp|bmp)$/.test(f.type)){kbNote('只支持 PNG / JPG / WEBP / BMP 图片',true);e.target.value='';return}
-  if(f.size>OCR_MAX_BYTES){kbNote('图片超过 8 MB，请裁剪后再试',true);e.target.value='';return}
-  if(kbBlobUrl)URL.revokeObjectURL(kbBlobUrl);
-  kbBlobUrl=URL.createObjectURL(f);
-  $('#kbOcrNote').textContent=f.name+' · '+Math.max(1,Math.round(f.size/1024))+' KB · 仅在浏览器内存';
-  kbNote('图片已载入，点「本地 OCR 识别」');
-};
-$('#kbOcr').onclick=async()=>{
-  if(kbBusy||!kbBlobUrl){kbNote('请先选择一张截图',true);return}
-  kbBusy=true;$('#kbOcr').disabled=true;$('#kbOcr').textContent='本地识别中…';
-  try{
-    const T=await loadOcr();
-    const res=await T.recognize(kbBlobUrl,'chi_sim+eng');
-    const text=String(((res&&res.data)||{}).text||'').replace(/\u00a0/g,' ').replace(/[ \t]+\n/g,'\n').trim();
-    if(text.length<20){kbNote('识别文字太少，请换清晰截图或直接粘贴文本',true);return}
-    const ta=$('#kbText');ta.value=ta.value.trim()?ta.value.trim()+'\n'+text:text;
-    kbNote('识别完成 · '+text.length+' 字');
-  }catch(err){kbNote('OCR 不可用：'+(err&&err.message||'unknown'),true)}
-  finally{kbBusy=false;$('#kbOcr').disabled=false;$('#kbOcr').textContent='本地 OCR 识别 ↗'}
-};
+function kbFileNote(text){const el=$('#kbOcrNote');if(el)el.textContent=text}
+function kbSetFile(f){
+  if(kbBlobUrl){URL.revokeObjectURL(kbBlobUrl);kbBlobUrl=null}
+  kbPicked=f||null;kbParsedText='';
+  const main=$('#kbParseMain'),sub=$('#kbParseSub'),clear=$('#kbClear');
+  if(!f){
+    main.textContent='解析文件 ↗';sub.textContent='图片 ≤8MB / CSV ≤2MB · 点击或拖入，本地解析';
+    clear.style.display='none';
+    kbFileNote('图片走浏览器本地 OCR · CSV 本地解析 · 均不上传原文件');
+    return;
+  }
+  const kb=Math.max(1,Math.round(f.size/1024));
+  clear.style.display='inline-block';
+  main.textContent='解析文件 ↗';sub.textContent=f.name+' · '+kb+' KB · 点击可重新解析';
+  kbFileNote(f.name+' · '+kb+' KB · 仅在浏览器内存');
+}
+function kbAppend(text,label){
+  const ta=$('#kbText');
+  if(ta.value.indexOf(text)>=0){kbNote(label+'文本已在输入框中 · '+text.length+' 字');return}
+  ta.value=ta.value.trim()?ta.value.trim()+'\n'+text:text;
+  kbNote(label+'已写入文本框 · '+text.length+' 字');
+}
 function parseCsv(data){
   // 轻量 CSV 解析：支持引号包裹、逗号 / 换行分隔；表头与每行拼成「键：值」文本行。
   const text=(data||'').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
@@ -2231,30 +2286,60 @@ function parseCsv(data){
   const lines=rows.slice(1).map(r=>r.map((v,i)=>(header[i]||('列'+(i+1)))+'：'+String(v||'').trim()).filter(s=>!s.endsWith('：')).join('；')).filter(Boolean);
   return lines.join('\n')||rows.map(r=>r.join('，')).join('\n');
 }
-$('#kbCsv').onchange=async e=>{
-  const f=e.target.files&&e.target.files[0];if(!f)return;
-  if(!/\.csv$/i.test(f.name)){kbNote('请选择 .csv 文件',true);e.target.value='';return}
-  if(f.size>2*1024*1024){kbNote('CSV 超过 2 MB',true);e.target.value='';return}
+async function kbParseFile(f){
+  if(kbBusy||!f)return;
+  const name=String(f.name||''),isCsv=/\.csv$/i.test(name);
+  const isImg=/^image\/(png|jpeg|webp|bmp)$/.test(f.type||'')||/\.(png|jpe?g|webp|bmp)$/i.test(name);
+  if(!isCsv&&!isImg){kbNote('只支持 PNG / JPG / WEBP / BMP 图片或 CSV 文件',true);return}
+  if(isCsv&&f.size>2*1024*1024){kbNote('CSV 超过 2 MB',true);return}
+  if(isImg&&f.size>OCR_MAX_BYTES){kbNote('图片超过 8 MB，请裁剪后再试',true);return}
+  kbBusy=true;const btn=$('#kbParse');btn.disabled=true;$('#kbParseMain').textContent='解析中…';
   try{
-    kbCsvText=parseCsv(await f.text());
-    if(kbCsvText.length<20){kbNote('CSV 解析出的文本太少（需 ≥20 字）',true);return}
-    const ta=$('#kbText');ta.value=ta.value.trim()?ta.value.trim()+'\n'+kbCsvText:kbCsvText;
-    kbNote('CSV 已解析 · '+kbCsvText.length+' 字');
-  }catch(err){kbNote('CSV 解析失败：'+String(err),true)}
+    let text;
+    if(isImg){
+      kbBlobUrl=URL.createObjectURL(f);
+      const T=await loadOcr();
+      const res=await T.recognize(kbBlobUrl,'chi_sim+eng');
+      text=String(((res&&res.data)||{}).text||'').replace(/\u00a0/g,' ').replace(/[ \t]+\n/g,'\n').trim();
+      kbOrigin='admin_ocr';
+      if(text.length<20){kbNote('识别文字太少，请换清晰截图或直接粘贴文本',true);return}
+    }else{
+      text=parseCsv(await f.text());
+      kbOrigin='admin_csv';
+      if(text.length<20){kbNote('CSV 解析出的文本太少（需 ≥20 字）',true);return}
+    }
+    kbParsedText=text;
+    kbAppend(text,isImg?'OCR ':'CSV ');
+  }catch(err){kbNote((isImg?'OCR':'CSV')+' 解析失败：'+(err&&err.message||String(err)),true)}
+  finally{kbBusy=false;btn.disabled=false;$('#kbParseMain').textContent='解析文件 ↗'}
+}
+// 三合一：有文件点解析、无文件点打开选择器；选中或拖入即解析，和简历解析入口一致。
+$('#kbPick').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;kbSetFile(f);kbParseFile(f)};
+$('#kbParse').onclick=()=>{
+  if(kbBusy)return;
+  if(kbPicked){kbParseFile(kbPicked);return}
+  $('#kbPick').click();
 };
-$('#kbCsvBtn').onclick=()=>{
-  if(!kbCsvText){kbNote('请先选择 CSV 文件',true);return}
-  const ta=$('#kbText');ta.value=ta.value.trim()?ta.value.trim()+'\n'+kbCsvText:kbCsvText;
-  kbNote('CSV 文本已写入文本框 · '+kbCsvText.length+' 字');
+(function(){
+  const btn=$('#kbParse');
+  ['dragenter','dragover'].forEach(t=>btn.addEventListener(t,e=>{e.preventDefault();e.stopPropagation();btn.classList.add('dragover')}));
+  ['dragleave','drop'].forEach(t=>btn.addEventListener(t,e=>{e.preventDefault();e.stopPropagation();btn.classList.remove('dragover')}));
+  btn.addEventListener('drop',e=>{
+    const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(!f)return;
+    kbSetFile(f);kbParseFile(f);
+  });
+})();
+$('#kbClear').onclick=e=>{
+  e.stopPropagation();$('#kbPick').value='';kbSetFile(null);kbOrigin='admin_text';kbNote('已清除文件');
 };
 $('#kbIngest').onclick=async()=>{
   const msg=$('#kbMsg');msg.style.color='#b00';
   if(!$('#kbAck').checked){msg.textContent='请先勾选研究用途与个人信息授权确认';return}
   const text=$('#kbText').value.trim();if(text.length<20){msg.textContent='文本至少 20 字';return}
   const interview=$('#kbInterview').checked;
-  const csv=$('#kbCsv').files&&$('#kbCsv').files.length;
-  const shot=$('#kbFile').files&&$('#kbFile').files.length;
-  const origin=interview?'interview_material':(csv?'admin_csv':(shot?'admin_ocr':'admin_text'));
+  // 只有当前文本确实来自刚解析的文件时才标文件来源；手改 / 粘贴内容一律按手工文本入库。
+  const fromFile=kbPicked&&kbParsedText&&text.indexOf(kbParsedText)>=0;
+  const origin=interview?'interview_material':(fromFile?kbOrigin:'admin_text');
   const payload={text,title:$('#kbTitle').value.trim()||'管理员知识条目',
     origin,purpose_ack:true,job_only:!interview};
   $('#kbIngest').disabled=true;
@@ -2265,8 +2350,8 @@ $('#kbIngest').onclick=async()=>{
     msg.style.color='#0a7a00';
     msg.textContent='已入库 · '+d.chunks+' 切片 · 脱敏 '+d.pii_redacted+' 处';
     $('#kbResult').innerHTML='<p style="margin:0">'+esc(d.chunks||0)+' 切片 · '+esc(d.batches||0)+' 批 · 脱敏 '+esc((d.pii_redacted!==undefined&&d.pii_redacted!==null)?d.pii_redacted:0)+' 处</p>';
-    $('#kbText').value='';$('#kbTitle').value='';$('#kbFile').value='';$('#kbCsv').value='';$('#kbAck').checked=false;$('#kbInterview').checked=false;kbCsvText='';
-    if(kbBlobUrl){URL.revokeObjectURL(kbBlobUrl);kbBlobUrl=null}
+    $('#kbText').value='';$('#kbTitle').value='';$('#kbPick').value='';$('#kbAck').checked=false;$('#kbInterview').checked=false;
+    kbParsedText='';kbOrigin='admin_text';kbSetFile(null);
   }catch(err){msg.textContent='请求失败：'+String(err)}
   finally{$('#kbIngest').disabled=false}
 };

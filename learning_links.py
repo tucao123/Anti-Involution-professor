@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 # 只收官方文档 / 官方开发者中心；一个技术项一个入口，避免模型编造具体课程链接。
 LINKS = {
@@ -127,3 +128,22 @@ for _name, _url in LINKS.items():
 def link_for(name: str) -> str:
     """归一化后查表；未命中返回空串，绝不猜 URL。"""
     return _INDEX.get(_key(name), "")
+
+
+def links_for(stacks: Any) -> list[dict[str, str]]:
+    """批量查固定表：只认 LINKS 里的官方入口，未命中直接跳过，绝不生成 URL。
+
+    stacks 接受字符串或 {"name":..., "why":...} 字典；按标题去重，保序。
+    """
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in (stacks or []):
+        name = item.get("name", "") if isinstance(item, dict) else item
+        title = str(name or "").strip()[:80]
+        url = link_for(title)
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        why = str(item.get("why", ""))[:120] if isinstance(item, dict) else ""
+        out.append({"title": title, "url": url, "why": why})
+    return out[:12]

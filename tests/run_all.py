@@ -4,8 +4,9 @@
 
 用法：
     python tests/run_all.py                 全部（缺服务 / 缺浏览器时自动跳过并说明）
-    python tests/run_all.py --only unit    只跑某一组：static | unit | http | e2e | offline | visual
+    python tests/run_all.py --only unit    只跑某一组：static | unit | perf | http | e2e | offline | visual
     python tests/run_all.py --skip-e2e     跳过所有浏览器用例
+    python tests/run_all.py --only perf    只跑真实模型耗时 SLO（模型不可达时 SKIP）
     python tests/run_all.py --list         列出分组
 
 环境变量：
@@ -39,6 +40,7 @@ GROUPS: dict[str, list[tuple[str, str]]] = {
              ("python", "zy_knowledge_test.py"), ("python", "zy_knowledge_v2_test.py"),
              ("python", "zy_jtbd_test.py"), ("python", "zy_auth_test.py"),
              ("python", "zy_agent_graph_test.py"), ("python", "learning_links_test.py"),
+             ("python", "coach_rag_test.py"),
              ("python", "resume_polish_test.py"), ("python", "resume_export_test.py"),
              ("python", "phrase_cards_test.py"), ("python", "focus_template_test.py"),
              ("python", "default_template_test.py"),              ("python", "template_robustness_test.py"),
@@ -46,6 +48,7 @@ GROUPS: dict[str, list[tuple[str, str]]] = {
              ("python", "layout_plan_test.py"), ("python", "skill_text_test.py"),
              ("python", "resume_llm_test.py"), ("python", "parse_schema_test.py"),
              ("python", "fullflow_e2e.py")],
+    "perf": [("python", "real_slo_test.py")],
     "http": [("python", "zy_http_test.py"), ("python", "zy_cap_http.py"),
              ("python", "zy_rag_http.py"), ("python", "zy_phase2_http.py"),
              ("python", "zy_phase3_http.py"), ("python", "zy_approval_http.py"),
@@ -56,12 +59,12 @@ GROUPS: dict[str, list[tuple[str, str]]] = {
                 ("node", "zy_cdp.mjs")],
     "visual": [("python", "zy_browser.py"), ("node", "zy_frontend.mjs")],
 }
-NEEDS_SERVICE = {"http", "e2e"}
+NEEDS_SERVICE = {"perf", "http", "e2e"}
 BROWSER_GROUPS = {"e2e", "offline", "visual"}
 
 FAIL_RE = re.compile(r"^\s*FAIL\b|AUDIT FAILED|E2E FAILED|OFFLINE FAILED|"
                      r"Traceback \(most recent call last\)|MISSING: \[", re.M)
-SKIP_RE = re.compile(r"SKIP BROWSER")
+SKIP_RE = re.compile(r"SKIP BROWSER|SKIP PERF")
 
 
 def service_up() -> bool:

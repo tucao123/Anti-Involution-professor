@@ -138,8 +138,8 @@ import hybrid as HB
 hst = HB.status()
 check("job_expert" in hst["expert_agents"] and "interview_expert" in hst["expert_agents"],
       "混合检索声明两类专家 agent")
-check(set(hst["material_kinds"]) == {"job_info", "interview_talk"},
-      "两个逻辑索引 material_kind 已注册")
+check(set(hst["material_kinds"]) == {"job_info", "interview_talk", "learning_doc"},
+      "三个逻辑索引 material_kind 已注册")
 check("coach" in llm.TASK_KINDS and "coach" in llm.SCHEMAS,
       "岗位专家 coach 任务与输出契约已注册")
 check("interview_question" in llm.TASK_SYSTEM_PROMPTS and

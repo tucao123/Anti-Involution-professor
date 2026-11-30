@@ -66,17 +66,23 @@ FORBIDDEN_CLAIMS = [
     "全球远程岗样本，不代表国内市场",
 ]
 
-# 同一集合内用 payload 字段区分两个逻辑索引；旧数据没有该字段时按标题前缀归类。
-MATERIAL_KINDS = ("job_info", "interview_talk")
+# 同一集合内用 payload 字段区分三个逻辑索引；旧数据没有该字段时按标题前缀归类。
+MATERIAL_KINDS = ("job_info", "interview_talk", "learning_doc")
 _TALK_TITLE_PREFIXES = ("话术·", "流程·")
+_DOC_TITLE_PREFIXES = ("文档·", "资料·")
 
 
 def material_kind_of(title: str = "", explicit: str = "") -> str:
-    """把入库条目标成岗位信息索引或面试话术索引（只存枚举，不存用户文本）。"""
+    """把入库条目标成岗位信息 / 面试话术 / 官方文档索引（只存枚举，不存用户文本）。"""
     value = str(explicit or "").strip()
     if value in MATERIAL_KINDS:
         return value
-    return "interview_talk" if str(title).strip().startswith(_TALK_TITLE_PREFIXES) else "job_info"
+    stripped = str(title).strip()
+    if stripped.startswith(_TALK_TITLE_PREFIXES):
+        return "interview_talk"
+    if stripped.startswith(_DOC_TITLE_PREFIXES):
+        return "learning_doc"
+    return "job_info"
 
 
 # ---------------------------------------------------------------------------

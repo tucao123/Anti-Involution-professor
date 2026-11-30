@@ -39,8 +39,14 @@ INTENT_RULES: list[tuple[str, list[str]]] = [
     ("withdraw", ["删除会话", "撤回会话", "清空对话", "忘掉我", "清除记录"]),
     ("anxiety", ["内卷", "来不及了", "完蛋", "被淘汰", "没救了", "好焦虑",
                  "35岁危机", "裁员恐慌", "卷不过"]),
+    # 路由意图：护栏之后、一般意图之前；顺序敏感（docs > job > interview > project）。
+    ("docs", ["文档", "官方链接", "官方文档", "资料", "看什么", "怎么学", "学什么",
+              "学习顺序", "先学哪"]),
+    ("job", ["岗位要求", "JD", "职责", "技能要求", "要什么", "招人要求"]),
+    ("interview", ["这题", "刚才回答", "刚才面试", "面试报告", "面试", "追问",
+                   "自我介绍", "怎么答", "模拟面", "回答"]),
+    ("project", ["我的项目", "这个项目", "我做的那个", "项目怎么"]),
     ("skill_gap", ["差距", "短板", "缺什么", "覆盖率", "能力对齐", "还差"]),
-    ("interview", ["面试", "追问", "自我介绍", "怎么答", "模拟面", "回答"]),
     ("resume", ["简历", "项目经历", "改写", "锚点", "经历包装"]),
     ("plan", ["计划", "怎么练", "学习路线", "先学", "安排", "从哪开始", "下一步"]),
     ("greet", ["你好", "您好", "hi", "hello", "开始", "在吗"]),
@@ -100,13 +106,40 @@ def _detect_intent(text: str) -> str:
     return "general"
 
 
-def _slots(text: str) -> list[str]:
+def _slots(text: str, app_context: dict[str, Any] | None = None) -> list[str]:
+    """抽技术词：先按用户问题，再按 COACH_CTX 里的 stacks / skills（只取短名词，不取原文）。"""
     low = text.lower()
     found: list[str] = []
     for skill in user_jd.SKILLS:
         if any(w in low for w in skill["words"]):
             found.append(skill["name"])
-    return found
+    ctx = app_context or {}
+    extra = list(ctx.get("skills") or []) + [
+        str(s.get("name", ""))[:40] for s in (ctx.get("stacks") or []) if isinstance(s, dict)]
+    for item in extra:
+        name = str(item)[:40].strip()
+        if name and name not in found:
+            found.append(name)
+    return found[:12]
+
+
+ROUTE_INTENTS = ("docs", "job", "interview", "project", "general")
+
+
+def route_intent(text: str, app_context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """本地结构化意图：{intent, slots, source}；原文只在本函数栈内存活，不外发不落盘。
+
+    只输出 docs / job / interview / project / general 五类；护栏与旧规则意图归到 general，
+    由服务端固定话术接管，保证路由契约稳定。
+    """
+    clean, pii_hits, _ = user_jd.redact(str(text or "")[:600])
+    intent = _detect_intent(clean)
+    if intent not in ROUTE_INTENTS:
+        intent = "general"
+    slots = _slots(clean, app_context)
+    del clean
+    return {"intent": intent, "slots": slots, "source": "local-rules",
+            "pii_redacted": pii_hits}
 
 
 def _compose(intent: str, slots: list[str], turn: int, last_intent: str) -> str:
@@ -136,6 +169,12 @@ def _compose(intent: str, slots: list[str], turn: int, last_intent: str) -> str:
         "plan": "按「一周一个小闭环」安排：选一个技能点 → 做一个最小可运行样例 → "
                 "写 5 条评测问题 → 记录失败案例 → 复盘并改写表达。"
                 "下一轮可以带着具体技能名来，我按同一结构继续拆。",
+        "docs": "官方文档只认固定查表里的入口：先说出具体技术名，我再给你对应官方文档首页；"
+                "表里没有的我不会编链接，先按通用方向说明并追问一项。",
+        "job": "把岗位要求拆成「必须 / 加分 / 隐含」三层，逐条对照你能举证的项目证据；"
+               "只谈能力方向，不谈该岗位的薪资、地点或录用判断。",
+        "project": "先说清这个项目的目标、你负责的动作和可核对的结果，再对应到岗位要求；"
+                   "没有写出的技术栈我不会替你补。",
         "general": "我可以陪你做四类练习：技能差距拆解、面试回答结构、简历锚点、"
                    "一周学习安排。直接说你想先做哪一类，或贴一个技能名。"
                    "数值与流程都由确定性规则生成，我不替你下结论。",
@@ -222,7 +261,8 @@ def status() -> dict[str, Any]:
             "ttl_seconds": TTL_SECONDS,
             "max_turns": MAX_TURNS,
             "guardrail_version": GUARDRAIL_VERSION,
-            "intents": [name for name, _ in INTENT_RULES] + ["general"],
+            "route_intents": list(ROUTE_INTENTS),
+            "intents": list(dict.fromkeys([name for name, _ in INTENT_RULES] + ["general"])),
             "protected_topics": sorted(SAFE_REPLIES),
             "storage": "in-memory-only · 原文零落盘 · 槽位化上下文",
             "cloud_called": False,

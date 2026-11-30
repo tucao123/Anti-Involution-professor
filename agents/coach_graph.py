@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""辅导专家图：intent → retrieve → decide（可补检索一次）→ answer → validate。
+"""辅导专家图：intent → retrieve（按意图多路）→ decide → answer → validate（事实闸门）。
 
-相对旧链路的实质增强：decide 节点判断证据是否足够，不够可回 retrieve 再查一轮
-（recursion_limit 限制，最多 2 轮）。会话上下文只保存在内存 thread，
-不存用户原文；/api/coach/delete 通过 delete_thread 清空。
+相对旧链路的实质增强：
+  1. 本地规则先把问题判成 docs / job / interview / project / general 五类结构化意图；
+  2. 检索按意图分流：docs 走 learning_doc + 固定链接表，interview 走岗位+话术双路，
+     job / project 走岗位路（project 仅做查询扩展，不建用户索引）；
+  3. validate 做事实闸门：URL 白名单、证据标题必须在 materials、focus 按意图收敛、
+     证据不足给固定话术并追问一项。
+
+会话上下文只保存在内存 thread，不存用户原文；/api/coach/delete 通过 delete_thread 清空。
 """
 from __future__ import annotations
 
-import json
+import re
 import threading
 import uuid
 from typing import Any
@@ -24,50 +29,111 @@ MAX_RETRIEVE_ROUNDS = 2
 _TTL_SECONDS = 1800
 _LOCK = threading.Lock()
 _THREADS: dict[str, dict[str, Any]] = {}
+ROUTE_INTENTS = ("docs", "job", "interview", "project", "general")
+
+# 证据不足时的固定话术：先说明边界，再追问一项具体问题。
+NO_EVIDENCE_REPLY = (
+    "当前向量库没有对应材料，我先按通用方向说明：把已知能力和目标岗位要求逐条对照，"
+    "先补一个能动手验证的小例子。你能说说具体是哪个岗位、哪一段项目吗？"
+)
+_SALARY_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:k|K|万|元|月薪|年薪|%)")
+_LONG_NUM_RE = re.compile(r"(?<!\w)\d{4,}(?!\w)")
 
 
 def _intent_node(state: CoachState) -> dict[str, Any]:
-    """本地规则抽意图（复用 coach 的规则，脱敏后），原文只在本栈内存活。"""
+    """本地规则抽结构化意图（docs/job/interview/project/general），原文只在本栈内存活。"""
     message = str(state.get("message") or "")
-    clean, pii_hits, pii_kinds = user_jd.redact(message[:600])
+    app_context = dict(state.get("app_context") or {})
     try:
         import coach
-        intent = coach._detect_intent(clean)
+        detail = coach.route_intent(message, app_context)
     except Exception:
+        detail = {"intent": "general", "slots": [], "source": "local-rules", "pii_redacted": 0}
+    intent = str(detail.get("intent") or "general")
+    if intent not in ROUTE_INTENTS:
+        # 旧规则产生的 plan / greet / skill_gap 等仍保留为 general，避免路由外意图进检索分支。
         intent = "general"
-    del clean
     trace = list(state.get("trace") or [])
-    trace.append("intent: %s · pii_redacted=%d" % (intent, pii_hits))
-    return {"intent": intent, "trace": trace}
+    trace.append("intent: %s · slots=%d · pii_redacted=%s" % (
+        intent, len(detail.get("slots") or []), detail.get("pii_redacted", 0)))
+    return {"intent": intent, "intent_detail": detail,
+            "slots": list(detail.get("slots") or []), "trace": trace}
 
 
 def _retrieve_node(state: CoachState) -> dict[str, Any]:
-    from .tools import retrieve_job
-    payload = state.get("payload") or {}
+    """按意图多路检索；前端已检索好的 materials 优先复用，docs 链接始终走固定表。"""
+    from .tools import retrieve_job, retrieve_interview
+    import hybrid
+    import learning_links
+
+    payload = dict(state.get("payload") or {})
     mats = list(state.get("materials") or [])
+    intent = str(state.get("intent") or "general")
+    slots = list(state.get("slots") or [])
+    project = str(state.get("project") or "")
+    app = dict(state.get("app_context") or {})
     rnd = int(state.get("retrieve_round") or 0) + 1
     trace = list(state.get("trace") or [])
-    if not mats:
+    # 前端已完成固定链接查表时优先复用，图内不重复丢弃；图内只在为空时补查。
+    docs: list[dict[str, str]] = [
+        d for d in (state.get("docs") or []) if isinstance(d, dict) and d.get("url")]
+
+    if intent == "docs" and not mats:
         try:
-            r = retrieve_job.invoke({
-                "target_role": str(payload.get("target_role") or ""),
-                "skills": str(payload.get("skills") or ""),
-                "scene": "coach",
-                "focus": str(state.get("intent") or state.get("message") or "")[:120],
+            r = hybrid.for_learning(payload, top_k=4, focus=str(state.get("message") or "")[:120],
+                                    stacks=slots)
+            mats = (r or {}).get("materials") or []
+            if not docs:
+                docs = (r or {}).get("docs") or []
+            trace.append("retrieve docs: learning_doc %d 条 · 固定链接 %d 条" % (len(mats), len(docs)))
+        except Exception:
+            if not docs:
+                docs = learning_links.links_for(slots)
+    elif intent == "docs":
+        if not docs:
+            docs = learning_links.links_for(slots)
+
+    if not mats and intent in ("interview",):
+        try:
+            gaps = [str(x) for x in (app.get("gaps") or [])][:8]
+            r = retrieve_interview.invoke({
+                "target_role": str(app.get("target_role") or payload.get("target_role") or ""),
+                "focus": str(state.get("message") or "")[:120],
+                "stage": str((app.get("interview") or {}).get("stage") or ""),
+                "gaps_json": __import__("json").dumps(gaps, ensure_ascii=False),
             })
             mats = (r or {}).get("materials") or []
+            trace.append("retrieve interview: 岗位+话术双路 %d 条" % len(mats))
         except Exception:
             mats = []
-    trace.append("retrieve round %d: %d materials" % (rnd, len(mats)))
-    return {"materials": mats, "retrieve_round": rnd, "trace": trace}
+    elif not mats and intent in ("job", "project", "general"):
+        # project 只做查询扩展：项目事实进 focus，不新建任何用户索引、不写库。
+        focus = "、".join(x for x in (project, str(state.get("message") or "")[:120]) if x)
+        try:
+            r = retrieve_job.invoke({
+                "target_role": str(app.get("target_role") or payload.get("target_role") or ""),
+                "skills": "、".join(slots[:8]),
+                "scene": "coach", "focus": focus[:200],
+            })
+            mats = (r or {}).get("materials") or []
+            trace.append("retrieve %s: 岗位路 %d 条（project 仅作查询扩展）" % (intent, len(mats)))
+        except Exception:
+            mats = []
+
+    trace.append("retrieve round %d: %d materials, %d docs" % (rnd, len(mats), len(docs)))
+    return {"materials": mats, "docs": docs, "retrieve_round": rnd, "trace": trace}
 
 
 def _decide_node(state: CoachState) -> dict[str, Any]:
-    """判断证据是否够：本地启发式（无需再调模型），证据少且未到上限则补检索一次。"""
+    """证据是否够：docs 有固定链接即够；general 不补检索；其余按证据数决定。"""
     mats = state.get("materials") or []
+    docs = state.get("docs") or []
     rnd = int(state.get("retrieve_round") or 0)
-    intent = str(state.get("intent") or "")
-    enough = len(mats) >= 2 or rnd >= MAX_RETRIEVE_ROUNDS or intent in ("general", "smalltalk")
+    intent = str(state.get("intent") or "general")
+    if intent in ("docs", "general"):
+        enough = True
+    else:
+        enough = len(mats) >= 2 or rnd >= MAX_RETRIEVE_ROUNDS
     trace = list(state.get("trace") or [])
     trace.append("decide: enough=%s (round=%d)" % (enough, rnd))
     return {"evidence_enough": bool(enough), "trace": trace}
@@ -81,7 +147,11 @@ def _answer_node(state: CoachState, connection) -> dict[str, Any]:
     payload = {
         "message": str(state.get("message") or "")[:400],
         "career_context": str(state.get("career_context") or ""),
-        "intent": str(state.get("intent") or ""),
+        "intent": str(state.get("intent") or "general"),
+        "slots": list(state.get("slots") or []),
+        "app_context": dict(state.get("app_context") or {}),
+        "project": str(state.get("project") or "")[:600],
+        "docs": list(state.get("docs") or []),
         "history": list(state.get("history") or [])[-6:],
         "materials": list(state.get("materials") or []),
     }
@@ -103,16 +173,54 @@ def _answer_node(state: CoachState, connection) -> dict[str, Any]:
         return {"data": None, "error": str(exc), "trace": trace}
 
 
+def _scrub_answer(text: str) -> str:
+    """剥掉样本里的薪酬 / 百分比 / 长数字，避免模型复述片段数值。"""
+    out = _SALARY_RE.sub("（数值以原文为准）", str(text or ""))
+    return _LONG_NUM_RE.sub("（数值以原文为准）", out)[:500]
+
+
 def _validate_node(state: CoachState) -> dict[str, Any]:
+    """事实闸门：URL 白名单、证据标题锚定、focus 按意图、证据不足固定话术。"""
     data = state.get("data")
     trace = list(state.get("trace") or [])
     if not data:
         return {"validated": False, "trace": trace}
     try:
         clean = llm.validate_output("coach", dict(data))
-        trace.append("validate: ok")
+        import learning_links
+        allowed = set(learning_links.LINKS.values())
+        mats = list(state.get("materials") or [])
+        titles = {str(m.get("title") or "") for m in mats if isinstance(m, dict)}
+        intent = str(state.get("intent") or "general")
+
+        # 1. URL 只认固定表；前端传来的 docs 也再过一次白名单。
+        docs = [d for d in (clean.get("docs") or []) if d.get("url") in allowed]
+        if not docs:
+            docs = [d for d in (state.get("docs") or []) if d.get("url") in allowed]
+        clean["docs"] = docs[:8]
+
+        # 2. evidence 标题必须在本次 materials 里，否则剔除。
+        clean["evidence"] = [e for e in (clean.get("evidence") or [])
+                             if e.get("title") in titles][:8]
+
+        # 3. focus 只在 job / general 的计划类问题出现。
+        if intent not in ("job", "general"):
+            clean["focus"] = []
+
+        # 4. answer 不复述样本数值；证据不足给固定话术并追问一项。
+        answer = _scrub_answer(clean.get("answer") or "")
+        need_evidence = intent in ("docs", "job", "interview", "project")
+        if need_evidence and not mats and not docs:
+            answer = NO_EVIDENCE_REPLY
+            trace.append("gate: 证据不足 → 固定话术并追问")
+        clean["answer"] = answer
+        clean["trace"] = {"intent": intent, "retrieved": len(mats),
+                          "docs_source": "fixed_table" if docs else "none"}
+        trace.append("gate: docs=%d evidence=%d focus=%d" % (
+            len(docs), len(clean["evidence"]), len(clean.get("focus") or [])))
         return {"data": clean, "validated": True, "trace": trace}
-    except Exception:
+    except Exception as exc:
+        trace.append("validate: rejected (%s)" % type(exc).__name__)
         return {"validated": False, "trace": trace}
 
 
@@ -133,9 +241,35 @@ def build_graph(connection=None):
     return g
 
 
+def _normalize_app_context(value: dict[str, Any] | None) -> dict[str, Any]:
+    """兼容前端 COACH_CTX 的嵌套形状，摊平成图内可直接读取的结构化摘要。
+
+    前端形状：{profile_summary:{...}, app_context:{...}, history:[...]}
+    图内形状：{target_role, skills, stacks, gaps, interview, ...}
+    """
+    raw = dict(value or {})
+    inner = raw.get("app_context")
+    if isinstance(inner, dict):
+        ctx = dict(inner)
+        prof = raw.get("profile_summary")
+        if isinstance(prof, dict):
+            if not ctx.get("skills") and prof.get("skills"):
+                ctx["skills"] = list(prof["skills"])[:12]
+            ctx.setdefault("profile_summary", prof)
+        if raw.get("history") and not ctx.get("history"):
+            ctx["history"] = raw["history"]
+        return ctx
+    prof = raw.get("profile_summary")
+    if isinstance(prof, dict) and not raw.get("skills") and prof.get("skills"):
+        raw["skills"] = list(prof["skills"])[:12]
+    return raw
+
+
 def run(message: str, career_context: str = "", materials: list | None = None,
         history: list | None = None, thread_id: str | None = None,
-        connection: dict[str, Any] | None = None) -> dict[str, Any]:
+        connection: dict[str, Any] | None = None,
+        app_context: dict[str, Any] | None = None,
+        project: str = "", docs: list | None = None) -> dict[str, Any]:
     """对外入口：执行辅导图，会话 thread 只在内存、可删除。"""
     import time
     tid = thread_id or ("coach-lg-" + uuid.uuid4().hex[:16])
@@ -147,11 +281,14 @@ def run(message: str, career_context: str = "", materials: list | None = None,
         th["last"] = now
         th["turn"] += 1
         turn = th["turn"]
+    ctx = _normalize_app_context(app_context)
     app = build_graph(connection).compile()
     out = app.invoke({
         "task": "coach", "message": message, "career_context": career_context,
-        "payload": {"target_role": career_context, "skills": ""},
-        "materials": list(materials or []), "history": list(history or []),
+        "payload": {"target_role": str(ctx.get("target_role") or "")},
+        "app_context": ctx, "project": str(project or "")[:600],
+        "materials": list(materials or []), "docs": list(docs or []),
+        "history": list(history or []),
         "retrieve_round": 0, "trace": [], "thread_id": tid,
     }, config={"recursion_limit": 12})
     if not out.get("data"):
@@ -176,4 +313,5 @@ def status() -> dict[str, Any]:
     with _LOCK:
         return {"ok": True, "active_threads": len(_THREADS),
                 "max_retrieve_rounds": MAX_RETRIEVE_ROUNDS,
+                "route_intents": list(ROUTE_INTENTS),
                 "storage": "in-memory-only · 原文零落盘", "framework": "langgraph"}

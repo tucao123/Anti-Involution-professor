@@ -68,6 +68,7 @@ import re
 
 import sys
 
+import threading
 import time
 
 import urllib.error
@@ -389,6 +390,14 @@ def main():
         print("Cookie 提示  : AUTH_COOKIE_SECURE=false —— 会话 cookie 未标记 Secure，"
               "https 正式部署请设为 true")
     print("凭据状态   : 来源 %s · 密钥仅在本进程内存，不会下发或打印" % ls["credential_source"])
+    # 模型预热放后台线程：启动不等 50s，但用户首次润色不再是冷加载。
+    # 状态由 /api/local-vlm/status 的 prewarm 字段如实暴露，真实 SLO 用例会硬断言。
+    if secure_config.cfg.flag("LOCAL_VLM_PREWARM", True):
+        def _prewarm_job():
+            info = local_vlm.prewarm()
+            print("模型预热   : %s%s" % (info["state"],
+                  (" %.1fs" % info["seconds"]) if info.get("seconds") else ""), flush=True)
+        threading.Thread(target=_prewarm_job, name="local-vlm-prewarm", daemon=True).start()
     print("按 Ctrl+C 停止")
     uvicorn.run(app, host=args.host, port=args.port, access_log=False, log_level="warning")
 

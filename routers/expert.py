@@ -46,7 +46,9 @@ def coach_status():
 def expert_context(req: ExpertContextRequest, request: Request):
     """所有专家 agent 的统一 RAG 证据入口（登录用户）。
 
-    - agent=insight / coach：岗位专家，检索岗位信息索引；
+    - agent=insight：岗位专家，检索岗位信息索引；
+    - agent=coach：按 intent 分流——docs 走 learning_doc + 固定链接表，
+      interview 走岗位 + 话术双路，job / project / general 走岗位路（project 仅查询扩展）；
     - agent=interview：面试专家，岗位信息索引 + 面试话术索引双路各自召回重排。
 
     岗位字段与用户问题只作检索条件，不写库、不落盘、不进用户画像。
@@ -68,6 +70,23 @@ def expert_context(req: ExpertContextRequest, request: Request):
                                        focus=req.focus, stage=req.stage,
                                        gaps=req.gaps)
             scene = "interview"
+        elif req.agent == "coach" and req.intent == "docs":
+            # 官方文档路：learning_doc 索引 + 固定链接表双保险；stacks 只作查询扩展。
+            result = mod.for_learning(payload, top_k=req.top_k,
+                                      focus=req.focus or req.project[:120],
+                                      stacks=list(req.stacks))
+            scene = "coach/docs"
+        elif req.agent == "coach" and req.intent == "interview":
+            result = mod.for_interview(payload, top_k=req.top_k,
+                                       focus=req.focus, gaps=req.gaps)
+            scene = "coach/interview"
+        elif req.agent == "coach":
+            # project 只进查询、不建用户索引；与其它岗位类意图共用岗位路。
+            focus = "、".join(x for x in (req.project[:120], req.focus) if x)
+            result = mod.for_expert(payload, top_k=req.top_k, focus=focus,
+                                    scene=req.agent)
+            result.setdefault("docs", [])
+            scene = "coach"
         else:
             result = mod.for_expert(payload, top_k=req.top_k, focus=req.focus,
                                     scene=req.agent)

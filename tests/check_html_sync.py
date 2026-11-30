@@ -44,6 +44,24 @@ def main() -> int:
         check("润色请求带解析会话与手改覆盖字段",
               "payload.session_id=RP.parseSessionId" in text and
               "payload.session_overrides=" in text and "RP.parseFields=" in text)
+        check("知识入库文件入口合并为点击/拖放三合一按钮",
+              'id="kbPick"' in text and 'id="kbParse"' in text and
+              'id="kbClear"' in text and "kbPicked" in text and
+              "dragenter" in text and "kbParseFile(f)" in text)
+        check("洞察证书/荣誉合并为单一字段且解析回填合并值",
+              'id="insCerts"' in text and "证书 / 荣誉（逗号分隔）" in text and
+              "insHonors" not in text and "autoSet('#insCerts',certHonors,'certs')" in text)
+        check("辅导上下文快照与本地结构化意图接线",
+              "const COACH_CTX=" in text and "coachCtxRefresh()" in text and
+              "coachRouteIntent(msg,COACH_CTX)" in text and
+              "app_context:COACH_CTX" in text and "project:project" in text)
+        check("辅导按意图渲染官方入口 / 依据且本周动作按意图收敛",
+              "d.data.docs" in text and "d.data.evidence" in text and
+              "route.intent==='job'||route.intent==='general'" in text and
+              "intent:route.intent" in text and "'intent:msg.slice" not in text)
+        check("学习栈 / 面试报告摘要回流辅导上下文",
+              "LR_STACKS=stacks.map" in text and "IV.report=" in text and
+              "COACH_CTX.history.push" in text)
         node = shutil.which("node")
         if node:
             scripts = "\n".join(re.findall(r"<script[^>]*>(.*?)</script>", text, re.S))

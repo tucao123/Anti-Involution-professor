@@ -34,6 +34,7 @@ DEFAULT_GRADES = ("D",)
 
 JOB_KIND = "job_info"
 TALK_KIND = "interview_talk"
+LEARNING_KIND = "learning_doc"
 DATA_POLICY_NOTE = (
     "岗位字段与提问只作查询条件，不写向量库、不落盘、不进用户画像；"
     "返回片段均为 D 级公开样本（岗位信息 / 面试话术）。"
@@ -44,6 +45,8 @@ JOB_RERANK_WEIGHTS = {"cover": 0.60, "dual": 0.25, "rrf": 0.15, "rank": 0.0}
 TALK_RERANK_WEIGHTS = {"cover": 0.45, "dual": 0.0, "rrf": 0.15, "rank": 0.40}
 JOB_RERANK_NOTE = "词项覆盖率 60% + 双通道一致 25% + RRF 15%（确定性，可复现）"
 TALK_RERANK_NOTE = "词项覆盖率 45% + 召回名次 40% + RRF 15%（话术子索引，确定性可复现）"
+LEARNING_RERANK_WEIGHTS = {"cover": 0.55, "dual": 0.20, "rrf": 0.15, "rank": 0.10}
+LEARNING_RERANK_NOTE = "词项覆盖率 55% + 双通道一致 20% + RRF 15% + 名次 10%（官方文档摘要，确定性可复现）"
 
 # 知识库可能暂时没有 interview_talk 切片（本地库重启即清空 / 云端不可达）。
 # 话术路用内置通用方法兜底，保证「岗位信息 + 面试话术」双路始终成立；
@@ -401,7 +404,9 @@ def _retrieve(payload: dict[str, Any], top_k: int, scene: str,
             "rerank": rerank_note,
             "backend": backend,
             "retrieval": "稀疏 TF-IDF + 稠密向量双路召回 · RRF(k=60) 融合 · "
-                         "D 级过滤 · %s 子索引精排" % ("岗位信息" if kind == JOB_KIND else "面试话术"),
+                         "D 级过滤 · %s 子索引精排" % {
+                             JOB_KIND: "岗位信息", TALK_KIND: "面试话术",
+                             LEARNING_KIND: "官方文档"}.get(kind, "岗位信息"),
             "query_hint": hint,
             "data_policy": DATA_POLICY_NOTE,
         },
@@ -469,6 +474,29 @@ def for_interview(payload: dict[str, Any], top_k: int = 6, focus: str = "",
     }
 
 
+def for_learning(payload: dict[str, Any], top_k: int = 6, focus: str = "",
+                 stacks: list[str] | None = None) -> dict[str, Any]:
+    """官方文档检索路：D 级 learning_doc 索引召回 + 固定链接表双保险。
+
+    stacks 只作 query 扩展（技术栈短名），不写库不落盘；链接一律由固定表给出，
+    检索片段仅供专家组织说明，不把片段里的 URL 直接透出。
+    """
+    names = [str(s).strip()[:40] for s in (stacks or []) if str(s).strip()][:12]
+    ctx = _retrieve(payload, top_k, "coach/docs", LEARNING_KIND,
+                    LEARNING_RERANK_WEIGHTS, LEARNING_RERANK_NOTE,
+                    focus=focus or "、".join(names),
+                    hint="官方文档 入门 教程 学习顺序")
+    try:
+        import learning_links
+        links = learning_links.links_for(names)
+    except Exception:
+        links = []
+    ctx["docs"] = links
+    ctx["trace"]["docs_source"] = "fixed_table" if links else "none"
+    ctx["trace"]["stacks_in_query"] = names
+    return ctx
+
+
 def status() -> dict[str, Any]:
     return {
         "ok": True,
@@ -484,6 +512,8 @@ def status() -> dict[str, Any]:
         "expert_agents": {
             "job_expert": "岗位信息索引 → 确定性重排 → 岗位专家 / AI 辅导",
             "interview_expert": "岗位信息索引 + 面试话术索引 → 双路重排 → 面试专家",
+            "coach": "docs→官方文档索引+固定链接 / job→岗位信息 / "
+                     "interview→岗位+话术双路 / project→项目事实查询扩展",
         },
         "material_kinds": list(vector_store.MATERIAL_KINDS),
         "max_top_k": MAX_TOP_K,

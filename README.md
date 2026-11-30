@@ -134,6 +134,8 @@ python server.py
 > **重启电脑后本机模型不会自启**：必须先执行终端 1（或双击 `start.bat`），否则简历解析会报 `UNREACHABLE`、润色自动降级线上。
 > 内置程序在 `.ollama-runtime/`（`ollama.exe` + CUDA 库），模型在 `.ollama-models/`（`qwen3-vl:4b-instruct`，约 3.2G），两者均已 gitignore、不随仓库分发。
 > 自检：`curl http://127.0.0.1:11434/api/tags` 应列出 `qwen3-vl:4b-instruct`；`/api/local-vlm/status` 返回 `ready:true`。
+> BFF 启动后会在后台预热本机模型（冷加载约 50~60s，不阻塞服务启动），`/api/local-vlm/status` 的
+> `prewarm` 字段如实显示状态；调用保持 `keep_alive=30m` 驻留，避免用户首次润色再等一次冷加载。
 
 - 访问 **<http://127.0.0.1:8848/workbench.html>** 进入唯一前端「决策工作台」；根路径 `/` 也指向它。
 - 端口 / 地址：`python server.py --port 8849` 改端口；容器内 `--host 0.0.0.0 --port 8848`。
@@ -211,7 +213,7 @@ python server.py
 
 - **四张图**（`agents/`）：
   - `insight_graph`：字段提取 → 检索 → 解读 → 补学动作 → 校验；
-  - `coach_graph`：意图 → 检索 → **证据判断（可补检索一轮）** → 回答 → 校验；
+  - `coach_graph`：本地规则分流五类意图（docs / job / interview / project / general）→ 按意图多路检索 → **证据判断（可补检索一轮）** → 回答 → 事实闸门校验（URL 白名单 / 证据标题锚定 / focus 按意图收敛）；个人上下文来自 `COACH_CTX` 内存快照，用户简历与对话原文不写库不落盘；
   - `learning_graph`：岗位证据检索 → 技术栈方向生成（含 step 并行分组）→ Pydantic 校验 + 固定字典链接查表（**仅 3 节点**，不排周、不读写画像）；
   - `interview_graph`：缺口入状态 → 双索引检索 → 出题/反馈/报告 → 校验，`InMemorySaver` 断点续跑；反馈/报告经 dispatch 回流画像掌握度。
 - **工具层**（`agents/tools.py`）：`@tool` 封装 `hybrid` 双索引检索、`llm.assert_outbound_safe` 外发闸门、`validate_output` 结构化校验、`privacy.audit` 审计。
@@ -392,12 +394,18 @@ Q18 已按所有者确认维持允许、不回滚，`outbound_guard.py` 出站�
 ## 测试
 
 ```bash
-python tests/run_all.py              # 全部：静态 + 单元 + HTTP + 浏览器 E2E + 离线 + 视觉
-python tests/run_all.py --only unit  # static | unit | http | e2e | offline | visual
+python tests/run_all.py              # 全部：静态 + 单元 + perf + HTTP + 浏览器 E2E + 离线 + 视觉
+python tests/run_all.py --only unit  # static | unit | perf | http | e2e | offline | visual
 python tests/run_all.py --skip-e2e   # 无 Chrome 环境时跳过浏览器用例
+python tests/run_all.py --only perf  # 真实模型耗时 SLO：首次润色 / 洞察上下文 / 面试报告
 ```
 
-HTTP / E2E 用例需要服务已在运行，默认 `http://127.0.0.1:8848`，可用 `ZHIYIN_BASE_URL` 覆盖。
+HTTP / perf / E2E 用例需要服务已在运行，默认 `http://127.0.0.1:8848`，可用 `ZHIYIN_BASE_URL` 覆盖。
+`perf` 组真调本机 Ollama 与 qwen：首次润色 ≤15s、热态 ≤8s；洞察上下文首次 ≤30s、
+热态 ≤15s；面试报告 3 次中位数 ≤50s、最坏 ≤55s，超时即 FAIL（云端 qwen 负载波动大，
+硬阈值取「不可用线」，清单 15s 目标会打印 NOTE）。模型不可达时输出
+`SKIP PERF` 并计入 SKIP；CI 设 `ZHIYIN_REAL_SLO_REQUIRED=1` 后不可达也算 FAIL。
+阈值可用 `ZHIYIN_SLO_POLISH_FIRST` 等环境变量覆盖（见 `tests/real_slo_test.py` 头部）。
 Phase 2 新增 `zy_phase2_test.py`（单元）与 `zy_phase2_http.py`（HTTP）两组回归。
 浏览器用例自动探测 Chrome / Edge，找不到会跳过并说明。
 

@@ -30,10 +30,18 @@ class InsightState(BaseState, total=False):
 
 
 class CoachState(BaseState, total=False):
-    """辅导图：意图 → 检索 → 判断证据是否够 → 回答 → 校验。"""
+    """辅导图：意图 → 检索 → 判断证据是否够 → 回答 → 校验。
+
+    只放结构化摘要与检索证据：COACH_CTX / project 都是短名与动作，不是用户原文。
+    """
     message: str
     career_context: str
     intent: str
+    intent_detail: dict[str, Any]
+    app_context: dict[str, Any]
+    project: str
+    slots: list[str]
+    docs: list[dict[str, str]]
     history: list[dict[str, str]]
     materials: list[dict[str, Any]]
     retrieve_round: int

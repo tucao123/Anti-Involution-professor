@@ -47,6 +47,9 @@ def _graph_run(task: str, payload: dict[str, Any], connection, sub: str | None =
             materials=p.get("materials") or [],
             history=p.get("history") or [],
             connection=connection,
+            app_context=p.get("app_context") or {},
+            project=p.get("project") or "",
+            docs=p.get("docs") or [],
         )
     if task == "learning_path":
         from .learning_graph import run as graph_run

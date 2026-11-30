@@ -50,6 +50,10 @@ DEFAULTS: dict[str, str] = {
     "LOCAL_VLM_MODEL": "qwen3-vl:4b-instruct",
     "LOCAL_VLM_TIMEOUT": "240",   # 图片视觉编码随像素数暴涨；前端已降采样，仍需给足慢机余量
     "LOCAL_VLM_MAX_TOKENS": "4096",
+    # 首次润色冷启动几十秒的根因是 Ollama 首次把权重装进显存；服务启动时后台预热，
+    # 每次调用顺带延长驻留时间，避免用户第一次点击时等待加载。
+    "LOCAL_VLM_PREWARM": "true",
+    "LOCAL_VLM_KEEP_ALIVE": "30m",
     # 模型目录留空：优先用 OLLAMA_MODELS 环境变量，否则走 Ollama 默认目录。
     # 仅影响 status() 里"模型目录"的展示，不影响解析调用（解析走 Ollama HTTP API）。
     # 本机若放在自定义目录，请在 .env 配 LOCAL_VLM_MODELS_DIR 或设 OLLAMA_MODELS。

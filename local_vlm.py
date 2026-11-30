@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -43,6 +44,8 @@ DEFAULT_BASE = "http://127.0.0.1:11434"          # 原生根地址（无 /v1）
 # 固定用 Instruct 版：它支持关闭思考；qwen3-vl:4b（思考版）无关闭开关，思考会吃光
 # 输出预算导致解析失败，已从本机删除，切勿把 LOCAL_VLM_MODEL 配回思考版。
 DEFAULT_MODEL = "qwen3-vl:4b-instruct"
+# 上下文规格必须与业务请求一致，否则 Ollama 会因规格变化重新加载整模型。
+NUM_CTX = 16384
 # Ollama 默认模型目录；可通过 OLLAMA_MODELS 环境变量覆盖，status() 会如实返回实际探测到的路径
 DEFAULT_MODEL_DIR = Path.home() / ".ollama" / "models"
 
@@ -132,6 +135,78 @@ def _ollama_raw_tags() -> dict[str, Any] | None:
         return None
 
 
+def _ollama_resident() -> dict[str, Any] | None:
+    """读取 Ollama /api/ps：只看哪些模型已在显存，不返回任何用户文本。"""
+    base = base_url()
+    if not _host_ok(base):
+        return None
+    root = base[:-3] if base.endswith("/v1") else base
+    req = urllib.request.Request(root + "/api/ps", method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def keep_alive() -> str:
+    """Ollama 驻留时长；默认 30m，避免润色完几分钟后又变成 60s 冷启动。"""
+    value = (cfg.get("LOCAL_VLM_KEEP_ALIVE", "30m") or "").strip()
+    return value or "30m"
+
+
+_PREWARM: dict[str, Any] = {"state": "idle", "seconds": None, "at": None, "error": ""}
+
+
+def _set_prewarm(state: str, seconds: float | None = None, error: str = "") -> dict[str, Any]:
+    _PREWARM.update({"state": state, "seconds": seconds, "at": time.time(), "error": error})
+    return dict(_PREWARM)
+
+
+def prewarm(force: bool = False) -> dict[str, Any]:
+    """把权重提前装进显存，把冷加载耗时从「用户首次润色」移到服务启动阶段。
+
+    只发一个不含用户数据的 ping，不经过业务 prompt / schema；成功即标记 ready。
+    已驻留时直接返回，重复调用不会重复加载。OpenAI 兼容风格没有可靠的驻留探测，
+    如实标 disabled，由真实 SLO 用例按首次调用耗时硬断言。
+    """
+    if api_style() != "ollama":
+        return _set_prewarm("disabled", error="OPENAI_STYLE_NO_PS_API")
+    if not _host_ok(base_url()):
+        return _set_prewarm("failed", error="ENDPOINT_NOT_LOOPBACK")
+    if not force:
+        ps = _ollama_resident() or {}
+        if any(str(m.get("name") or m.get("model") or "") == model_name()
+               for m in (ps.get("models") or []) if isinstance(m, dict)):
+            return _set_prewarm("ready", seconds=0, error="already_resident")
+    body = {
+        "model": model_name(),
+        "messages": [{"role": "user", "content": "ping"}],
+        "stream": False,
+        "think": False,
+        "keep_alive": keep_alive(),
+        # num_ctx 必须和业务请求一致，否则 Ollama 会因上下文规格变化再次整模型重载：
+        # 实测 ping 用默认 2048 预热后，首次润色（16384）仍要再花 55s。
+        "options": {"temperature": 0.1, "num_predict": 1, "num_ctx": NUM_CTX},
+    }
+    started = time.perf_counter()
+    try:
+        req = urllib.request.Request(
+            base_url() + "/api/chat", data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=timeout_s()) as resp:
+            resp.read(2048)
+        return _set_prewarm("ready", round(time.perf_counter() - started, 2))
+    except urllib.error.HTTPError as exc:
+        return _set_prewarm("failed", round(time.perf_counter() - started, 2),
+                            "MODEL_HTTP_%d" % exc.code)
+    except TimeoutError:
+        return _set_prewarm("failed", round(time.perf_counter() - started, 2), "TIMEOUT")
+    except Exception:
+        return _set_prewarm("failed", round(time.perf_counter() - started, 2), "UNREACHABLE")
+
+
 def status() -> dict[str, Any]:
     """供 /api/local-vlm/status 使用；不含任何图像或文本内容。"""
     base = base_url()
@@ -158,6 +233,8 @@ def status() -> dict[str, Any]:
         "model_pulled": exact or family_hit,
         "models_on_server": names[:20],
         "model_dir": md,
+        "keep_alive": keep_alive(),
+        "prewarm": dict(_PREWARM),
         "data_leaves_device": False,
         "ready": bool(tags is not None and (exact or family_hit)),
         "reason": (
@@ -481,10 +558,11 @@ def _build_request(style: str, messages: list[dict[str, Any]]) -> dict[str, Any]
             "stream": False,
             "think": False,
             "format": "json",
+            "keep_alive": keep_alive(),
             # 默认 4096 上下文装不下大图的视觉 token（4407 就会直接 400）。
             # 前端已把图片降到最长边 1600px，这里再显式给足上下文余量。
             # 长经历逐条解析 / 润色需要更大的上下文，8192 装不下 16 条长经历 + 输出。
-            "options": {"temperature": 0.1, "num_predict": budget, "num_ctx": 16384},
+            "options": {"temperature": 0.1, "num_predict": budget, "num_ctx": NUM_CTX},
         }
     # OpenAI 兼容 /v1/chat/completions：image_url data URL + response_format + chat_template_kwargs
     return {

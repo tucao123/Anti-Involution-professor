@@ -246,9 +246,10 @@ def main() -> int:
     import urllib.request
     try:
         with urllib.request.urlopen(base + "/api/tags", timeout=2):
-            print("SMOKE 本地模型可达；冷启动性能请按 README 手动压测（本测试不阻塞）。")
+            print("SMOKE 本地模型可达；真实耗时硬断言见 tests/real_slo_test.py"
+                  "（run_all.py --only perf），本 mock 用例不做性能验收。")
     except Exception:
-        print("SMOKE SKIP 本地模型不可达，未测真实冷启动耗时。")
+        print("SMOKE SKIP 本地模型不可达；真实 SLO 用例会显式 SKIP，不在此重复探测。")
     return 1 if FAIL else 0
 
 

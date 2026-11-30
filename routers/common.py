@@ -248,6 +248,11 @@ class ExpertContextRequest(BaseModel):
     # 洞察对齐产出的补学缺口（本地提炼的短句），面试专家用来对齐发问/反馈/报告方向。
     # 只作检索与提示词约束，不入库不落盘；每条限长，避免把大段用户原文外发。
     gaps: list[Annotated[str, Field(max_length=80)]] = Field(default_factory=list, max_length=8)
+    # AI 辅导分流：intent 取本地规则输出，stacks 只作查询扩展，project 是用户真实项目摘要。
+    # 三者都只作检索条件，不写库不落盘；字段命名避开 C 级原文拦截词。
+    intent: Literal["docs", "job", "interview", "project", "general", ""] = ""
+    stacks: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=12)
+    project: str = Field(default="", max_length=600)
     top_k: int = Field(default=6, ge=1, le=10)
 
 class JtbdJdItem(BaseModel):
