@@ -154,6 +154,7 @@ def main():
         all_paras = list(docx_template._paragraphs(Document(io.BytesIO(raw))))
         expected_titles = (
             ("个人简历", "PERSONAL RESUME"),
+            ("个人信息", "Personal information"),
             ("教育背景", "Educational background"),
             ("项目经历", "Project experience"),
             ("校园经历", "Campus experience"),

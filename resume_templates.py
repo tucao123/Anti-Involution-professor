@@ -64,8 +64,8 @@ def _meta_base(meta: dict[str, Any]) -> dict[str, Any]:
 
 
 # 模板标题自带的英文副标题属于版式骨架，不是用户样例事实。
-TITLE_ENGLISH = ("PERSONAL RESUME", "Educational background", "Project experience",
-                 "Campus experience", "Certificate", "Self-evaluation")
+TITLE_ENGLISH = ("PERSONAL RESUME", "Personal information", "Educational background",
+                 "Project experience", "Campus experience", "Certificate", "Self-evaluation")
 
 
 def residual_facts(raw: bytes) -> list[str]:

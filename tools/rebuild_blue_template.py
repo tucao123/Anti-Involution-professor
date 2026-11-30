@@ -64,6 +64,9 @@ TEXTBOX = (
     ("年龄：", "{{age}}"),
     ("政治面貌：", "{{politics}}"),
 )
+# 个人信息标题的中英文都要保留：英文副标题与其他章节一样是原版样式，
+# 之前重建时被当成无关文本框清空，导致「个人信息」和下方章节长得不一样。
+KEEP_TEXTS = ("个人信息", "Personal information")
 
 
 def clear_run(run) -> None:
@@ -225,7 +228,7 @@ def main() -> None:
 
     for para in docx_template._textbox_paragraphs(doc):
         text = para.text.strip()
-        if text == "个人信息":
+        if text in KEEP_TEXTS:
             continue
         for prefix, token in TEXTBOX:
             if text.startswith(prefix):
