@@ -14,6 +14,14 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent / ".templates" / "resume"
+# 项目自带的干净模板源（入库、随镜像分发）：运行时目录为空时用它初始化默认模板，
+# 避免新部署 / 服务器容器里默认模板恒为空。管理员一旦上传过任何模板就不再注入。
+SEED_DOCX = Path(__file__).resolve().parent / "data" / "default_template" / "default.docx"
+SEED_META: dict[str, Any] = {
+    "id": "default", "name": "标准 A4 · 单页",
+    "description": "代码生成的干净 A4 骨架，空章节自动隐藏",
+    "category": "默认", "rank": 0, "score": 0, "enabled": True,
+}
 
 SLOTS = ("name", "target_role", "contact", "email", "school", "age", "politics",
          "summary", "education", "experiences", "skills", "projects", "certificates")
@@ -171,6 +179,23 @@ def toggle(template_id: str, enabled: bool) -> dict[str, Any] | None:
     rec["meta"]["updated_at"] = _now()
     _path(template_id).write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
     return rec["meta"]
+
+
+def _ensure_seed() -> None:
+    """首次使用时用自带干净模板初始化默认模板，只注入一次。
+
+    标记文件保证管理员删除模板后不会被补回；也不覆盖管理员已上传的模板。
+    """
+    marker = ROOT / ".seeded"
+    try:
+        if marker.exists() or any(ROOT.glob("*.json")) or not SEED_DOCX.is_file():
+            return
+        save_docx(SEED_META, SEED_DOCX.read_bytes())
+        ROOT.mkdir(parents=True, exist_ok=True)
+        marker.write_text("1", encoding="utf-8")
+    except (OSError, TemplateRejected):
+        # 种子损坏或 DOCX 组件未就绪时静默跳过，不阻塞列表读取；管理员仍可上传。
+        pass
 
 
 def list_all() -> list[dict[str, Any]]:

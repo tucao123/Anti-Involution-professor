@@ -21,6 +21,8 @@ RUN if [ "$INSTALL_SERVICE_DEPS" = "1" ]; then \
 COPY *.py ./
 # 前端页面全部由 server.py 从 ROOT 读取：主入口 workbench、登录页、旧单页与演示配置缺一即 404/500
 COPY workbench.html login.html ./
+# 自带干净模板：运行时首次启动用它初始化 .templates/resume/default，公网无需管理员手工上传
+COPY data/default_template ./data/default_template
 COPY stores ./stores
 COPY routers ./routers
 COPY agents ./agents

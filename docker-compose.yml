@@ -82,6 +82,7 @@ services:
       - privacy-data:/app/.privacy
       - rag-data:/app/.rag
       - stores-data:/app/.stores
+      - templates-data:/app/.templates
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -211,6 +212,7 @@ volumes:
   privacy-data:
   rag-data:
   stores-data:
+  templates-data:
   pg-data:
   redis-data:
   neo4j-data:

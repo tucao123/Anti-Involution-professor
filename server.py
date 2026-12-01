@@ -95,6 +95,7 @@ import jtbd             # JTBD v2.0 决策工作台（本地规则 / 三态对�
 import knowledge_ingest # 管理员知识库入库（文本 / 截图 OCR 文本 → 脱敏 → 岗位信息 → Qdrant）
 
 import resume_parse     # B1 文件解析（不留存 / 可撤回删除 / 云端逐次单独同意）
+import resume_templates # 简历模板存储（首次启动用自带干净模板初始化默认模板）
 
 import llm              # qwen 语言模型层 + 结构化输出契约
 
@@ -397,6 +398,8 @@ def main():
     if not secure_config.cfg.flag("AUTH_COOKIE_SECURE", False):
         print("Cookie 提示  : AUTH_COOKIE_SECURE=false —— 会话 cookie 未标记 Secure，"
               "https 正式部署请设为 true")
+    # 默认模板开箱可用：首次启动用入库的干净模板初始化一次（标记防重复、不覆盖管理员上传）
+    resume_templates._ensure_seed()
     print("凭据状态   : 来源 %s · 密钥仅在本进程内存，不会下发或打印" % ls["credential_source"])
     # 模型预热放后台线程：启动不等 50s，但用户首次润色不再是冷加载。
     # 状态由 /api/local-vlm/status 的 prewarm 字段如实暴露，真实 SLO 用例会硬断言。
