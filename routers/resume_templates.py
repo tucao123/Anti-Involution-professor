@@ -104,7 +104,7 @@ class ResumeExportRequest(BaseModel):
 @router.get("/api/admin/resume-templates")
 def admin_templates_list(request: Request):
     """管理员可读全部模板元信息（含停用）；DOCX 原件不下发。"""
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     if not ident or ident.get("role") != auth.ROLE_ADMIN:
         return fail(403, "ADMIN_REQUIRED", "仅管理员可查看模板")
     return {"ok": True, "templates": store.list_all()}
@@ -166,7 +166,7 @@ def public_templates_list():
 @router.post("/api/resume-export")
 def resume_export(request: Request, req: ResumeExportRequest):
     """结构化字段进服务端内存，填入 DOCX 模板后立即返回字节；不落盘、不记字段、不外发。"""
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     if not ident:
         return fail(401, "AUTH_REQUIRED", "请先登录后再导出")
     rec = store.read(req.template_id)

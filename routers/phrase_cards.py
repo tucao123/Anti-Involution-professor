@@ -40,7 +40,7 @@ class PhraseToggleRequest(PhraseIdRequest):
 
 
 def _admin(request: Request) -> bool:
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     return bool(ident and ident.get("role") == auth.ROLE_ADMIN)
 
 

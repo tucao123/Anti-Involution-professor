@@ -57,7 +57,7 @@ def auth_github_demo_confirm(req: AuthGithubDemoConfirmRequest):
 
 @router.post("/api/auth/logout")
 def auth_logout(request: Request):
-    auth.revoke(request.cookies.get(auth.COOKIE_NAME))
+    auth.revoke(auth.token_from(request))
     r = JSONResponse(content={"ok": True, "logged_in": False})
     r.delete_cookie(auth.COOKIE_NAME, path="/")
     return r
@@ -65,7 +65,7 @@ def auth_logout(request: Request):
 @router.post("/api/auth/password/change")
 def auth_password_change(req: AuthPasswordChangeRequest, request: Request):
     # 该端点在 /api/auth/ 下（公开前缀），须在端点内自行强制登录态
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     if not ident:
         raise auth.AuthError("AUTH_REQUIRED", "请先登录后再修改密码", 401)
     result = local_accounts.change_password(ident["sub"], req.old_password, req.new_password)
@@ -111,7 +111,7 @@ def auth_register(req: AuthRegisterRequest):
 
 @router.get("/api/auth/session")
 def auth_session(request: Request):
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     page_required = secure_config.cfg.flag("AUTH_REQUIRE_LOGIN", True)
     if not ident:
         return {"ok": True, "logged_in": False, "role": None,

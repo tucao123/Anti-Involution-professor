@@ -54,7 +54,7 @@ def expert_context(req: ExpertContextRequest, request: Request):
     岗位字段与用户问题只作检索条件，不写库、不落盘、不进用户画像。
     检索失败只返回空证据，不阻断专家生成（与洞察端点同策略）。
     """
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     if not ident:
         return fail(401, "LOGIN_REQUIRED", "请先登录后再使用专家解读")
     mod, err = _need("hybrid")
@@ -131,7 +131,7 @@ def hybrid_status():
 def insight_context(req: InsightContextRequest, request: Request):
     """洞察 RAG：岗位字段 → 检索意图 → 双路召回 → 精排 → D 级脱敏证据。
     仅本次请求内存处理；字段是查询条件，不写库、不落盘、不进用户画像。"""
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     if not ident:
         return fail(401, "LOGIN_REQUIRED", "请先登录后再生成洞察")
     mod, err = _need("hybrid")
@@ -164,7 +164,7 @@ def llm_route(req: LLMRequest, request: Request):
         privacy.audit("llm_pii_blocked", detail="拦截字段：" + ",".join(found))
         return fail(403, "PII_BLOCKED", "检测到个人信息，按合规策略不外发至云端模型；本地模型路由尚未配置")
     # 登录用户优先用个人空间自带 API；否则回落到服务端 qwen（可选）。
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     conn = user_llm.get(ident["sub"]) if ident else None
     if conn:
         try:

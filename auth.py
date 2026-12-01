@@ -39,6 +39,26 @@ ROLE_PERSONAL = "personal"
 ROLE_ADMIN = "admin"
 COOKIE_NAME = "zy_session"
 
+
+def token_from(request) -> str | None:
+    """统一取令牌来源：Web 用 httpOnly cookie，小程序用 Authorization: Bearer。
+
+    只读取，不解析 body、不记录 header，保持与既有隐私口径一致。
+    """
+    try:
+        token = request.cookies.get(COOKIE_NAME)
+    except Exception:
+        token = None
+    if token:
+        return token
+    try:
+        header = request.headers.get("Authorization") or ""
+    except Exception:
+        return None
+    if header.lower().startswith("bearer "):
+        return header[7:].strip() or None
+    return None
+
 # 演示凭据（仅本机、仅未配置 ADMIN_PASSWORD_HASH 时生效）。只存哈希，不存明文常量之外的用途。
 _DEMO_ADMIN_PASSWORD = "zhiyin-admin-demo-2026"
 
@@ -274,6 +294,46 @@ def exchange_code(code: str, state: str) -> dict[str, Any]:
     sub = "wx:" + hashlib.sha256(openid.encode("utf-8")).hexdigest()[:16]
     name = str(info.get("nickname") or "")[:40]
     return {"role": ROLE_PERSONAL, "sub": sub, "name": name, "demo": False}
+
+
+def _miniprogram_config() -> dict[str, str]:
+    return {
+        "appid": (secure_config.secret("MINIPROGRAM_APPID") or "").strip(),
+        "secret": (secure_config.secret("MINIPROGRAM_APPSECRET") or "").strip(),
+    }
+
+
+def mini_login(code: str) -> dict[str, Any]:
+    """小程序登录：wx.login 的临时 code 换 openid。
+
+    与网页扫码 OAuth 不同，这里只调 jscode2session，不取 session_key 返回给端侧；
+    openid 只保留截断哈希，不落盘、不进画像、不入向量库。未配置凭据时默认拒绝，
+    显式打开 WX_MINI_DEMO_ENABLED 才签发标注 demo 的演示身份。
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", code or ""):
+        raise AuthError("INVALID_CODE", "微信登录 code 形态非法", 400)
+    c = _miniprogram_config()
+    if not c["appid"] or not c["secret"]:
+        if cfg.flag("WX_MINI_DEMO_ENABLED", False):
+            sub = "wxmini-demo:" + hashlib.sha256(code.encode("utf-8")).hexdigest()[:16]
+            return {"role": ROLE_PERSONAL, "sub": sub, "name": "", "demo": True}
+        raise AuthError("MINI_NOT_CONFIGURED", "小程序登录尚未配置（MINIPROGRAM_APPID / MINIPROGRAM_APPSECRET）", 503)
+    from urllib.parse import urlencode
+    url = "https://api.weixin.qq.com/sns/jscode2session?" + urlencode({
+        "appid": c["appid"], "secret": c["secret"], "js_code": code,
+        "grant_type": "authorization_code",
+    })
+    try:
+        payload = _http_json(url, timeout=10)
+    except Exception as exc:
+        raise AuthError("WECHAT_CODE_FAILED", "微信 code2session 请求失败：%s" % type(exc).__name__, 502) from exc
+    if payload.get("errcode"):
+        raise AuthError("WECHAT_CODE_INVALID", "微信登录失败（errcode=%s）" % payload.get("errcode"), 502)
+    openid = str(payload.get("openid") or "")
+    if not openid:
+        raise AuthError("WECHAT_CODE_INVALID", "微信未返回 openid", 502)
+    sub = "wxmini:" + hashlib.sha256(openid.encode("utf-8")).hexdigest()[:16]
+    return {"role": ROLE_PERSONAL, "sub": sub, "name": "", "demo": False}
 
 
 # ---------------------------------------------------------------------------

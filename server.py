@@ -170,9 +170,10 @@ from routers import auth as _r_auth, jtbd as _r_jtbd, privacy as _r_privacy, res
 from routers import vector as _r_vector, knowledge as _r_knowledge, expert as _r_expert, ops as _r_ops
 from routers import resume_templates as _r_resume_templates
 from routers import phrase_cards as _r_phrase_cards
+from routers import mini as _r_mini
 
 for _r in (_r_auth, _r_jtbd, _r_privacy, _r_resume, _r_vector, _r_knowledge, _r_expert, _r_ops,
-           _r_resume_templates, _r_phrase_cards):
+           _r_resume_templates, _r_phrase_cards, _r_mini):
     app.include_router(_r.router)
 
 
@@ -218,6 +219,7 @@ _WRITE_PERSONAL = [
     "/api/resume-polish", "/api/resume-export",
     "/api/me/llm/save", "/api/me/llm/delete", "/api/me/llm/test",
     "/api/privacy/store", "/api/privacy/delete",
+    "/api/mini/resume/extract", "/api/mini/resume-export", "/api/mini/tasks",
 ]
 
 _WRITE_ADMIN = [
@@ -244,7 +246,7 @@ async def guard(request: Request, call_next):
     # 值：None=公开写端点（登录/演示用）；'personal'=登录用户；'admin'=仅管理员。
     need = _ROLE_FOR_WRITE.get((request.method, request.url.path))
     if need and not request.url.path.startswith("/api/auth/"):
-        token = request.cookies.get(auth.COOKIE_NAME)
+        token = auth.token_from(request)
         try:
             auth.authorize(token, need)
         except auth.AuthError as exc:
@@ -265,7 +267,7 @@ async def guard(request: Request, call_next):
     if request.method == "POST":
         # 文件上传端点单独放宽；其余 POST 仍按研究文本上限收紧
         limit = (RESUME_UPLOAD_MAX_BODY if request.url.path == "/api/resume/parse"
-                 else LOCAL_VLM_MAX_BODY if request.url.path == "/api/local-vlm/extract"
+                 else LOCAL_VLM_MAX_BODY if request.url.path in ("/api/local-vlm/extract", "/api/mini/resume/extract")
                  else TEMPLATE_UPLOAD_MAX_BODY if request.url.path == "/api/admin/resume-templates/upload"
                  else MAX_BODY)
         try:

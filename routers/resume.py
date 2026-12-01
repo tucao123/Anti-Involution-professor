@@ -38,7 +38,7 @@ def _resume_connection(request: Request, mode: str | None):
     """只有 api 模式才取用户自带配置；没有时由适配层按过渡开关决定是否用项目方 API。"""
     if mode != "api":
         return None
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     if not ident:
         return None
     try:
@@ -444,7 +444,7 @@ def local_vlm_status():
 @router.get("/api/resume/model-status")
 def resume_model_status(request: Request):
     """润色页双模式就绪状态；只回配置有无与本机状态，不含密钥或简历正文。"""
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     return resume_llm.status(ident["sub"] if ident else None)
 
 @router.get("/api/resume/consent")

@@ -93,6 +93,7 @@ DEFAULTS: dict[str, str] = {
     "AUTH_MODE": "optional",
     "AUTH_SESSION_TTL": "86400",
     "AUTH_DEMO_ENABLED": "true",   # 未配置真实微信/GitHub 凭据时开放标注清楚的演示快捷登录
+    "WX_MINI_DEMO_ENABLED": "false", # 小程序演示登录：未配置 MINIPROGRAM_APPID/SECRET 时显式开启，签发 demo 身份
     "AUTH_REQUIRE_LOGIN": "true",  # 页面级强制登录：未登录访问工作台自动跳转登录页
     "AUTH_LOCAL_ACCOUNTS": "true", # 本地账号注册/登录/改密（用户名或邮箱 + 密码）
     # 会话 cookie 传输属性：本地 http 保持 secure=false；正式 https 部署须置 true。
@@ -109,6 +110,7 @@ SECRET_KEYS = frozenset({
     "NEO4J_PASSWORD", "DEEPSEEK_API_KEY", "REDIS_URL",
     # 认证密钥：微信应用密钥 / 会话签名密钥 / 管理员密码哈希，一律不回显浏览器。
     "WECHAT_APPID", "WECHAT_APPSECRET", "WECHAT_REDIRECT_URI",
+    "MINIPROGRAM_APPID", "MINIPROGRAM_APPSECRET",
     "GITHUB_CLIENT_ID", "GITHUB_SECRET", "GITHUB_REDIRECT_URI",
     "AUTH_SECRET", "ADMIN_PASSWORD_HASH", "ZHIYIN_PII_KEY",
 })

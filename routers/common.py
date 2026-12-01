@@ -304,6 +304,11 @@ class AuthWechatCallbackRequest(BaseModel):
     code: str = Field(min_length=8, max_length=128)
     state: str = Field(min_length=16, max_length=80)
 
+class AuthWxMiniLoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=8, max_length=128)
+
+
 class AuthAdminLoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     password: str = Field(min_length=1, max_length=128)
@@ -360,7 +365,7 @@ def cfg_session_ttl() -> int:
     return secure_config.cfg.integer("AUTH_SESSION_TTL", 86400)
 
 def _require_identity(request: Request) -> dict[str, Any]:
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     if not ident:
         raise auth.AuthError("AUTH_REQUIRED", "请先登录，再在个人空间配置自己的大模型 API", 401)
     return ident
@@ -371,7 +376,7 @@ def _privacy_identity(request: Request) -> dict[str, Any]:
     auth.authorize() 在 optional 模式下匿名会放行，保险库不能依赖它；
     这里直接校验会话，匿名一律 401，避免 PII 明文被匿名读取或写入。
     """
-    ident = auth.identity(request.cookies.get(auth.COOKIE_NAME))
+    ident = auth.identity(auth.token_from(request))
     if not ident:
         raise auth.AuthError("AUTH_REQUIRED", "请先登录后再访问隐私保险库", 401)
     return ident
