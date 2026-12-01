@@ -84,6 +84,8 @@ services:
     environment:
       RELAY_LISTEN: "127.0.0.1:11434"
       RELAY_TARGET: "172.18.0.1:15434"
+      # 本机 Ollama 首次加载 3.34GB 模型可能耗时 50s+，建连超时给足余量
+      RELAY_TIMEOUT: "180"
     restart: unless-stopped
 
   web:
