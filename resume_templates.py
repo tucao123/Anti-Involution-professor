@@ -208,7 +208,21 @@ def list_all() -> list[dict[str, Any]]:
                 out.append(data["meta"])
         except (OSError, ValueError):
             continue
-    return sorted(out, key=lambda x: str(x.get("updated_at") or ""), reverse=True)
+    # 用户侧导出固定取 templates[0]，顺序必须由优先级决定而非注入时间：
+    # 种子模板每次重建都会写入新的 updated_at，按时间排会把简化骨架顶到第一位，
+    # 覆盖用户原本的精美排版。rank/score 高者优先（blue_photo_free 为 999/999）。
+    def _priority(m: dict[str, Any]) -> tuple[int, int, str]:
+        try:
+            rank = int(m.get("rank") or 0)
+        except (TypeError, ValueError):
+            rank = 0
+        try:
+            score = int(m.get("score") or 0)
+        except (TypeError, ValueError):
+            score = 0
+        return (rank, score, str(m.get("updated_at") or ""))
+
+    return sorted(out, key=_priority, reverse=True)
 
 
 def list_enabled() -> list[dict[str, Any]]:

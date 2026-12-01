@@ -46,6 +46,11 @@ def main():
     ok("模板库保留默认模板并含用户示例模板",
        "default" in ids and "blue_photo_free" in ids and
        len(store.list_enabled()) == len(ids), str(ids))
+    # 导出固定取 templates[0]，必须按 rank/score 而非 updated_at 排序：
+    # 种子模板每次重建都会写入新时间戳，按时间排会把简化骨架顶到第一位，
+    # 覆盖用户原本的精美排版（blue_photo_free rank/score=999）。
+    first = (store.list_enabled() or [{}])[0].get("meta", {}).get("id")
+    ok("导出默认模板为精美版 blue_photo_free", first == "blue_photo_free", str(first))
 
     doc = Document(io.BytesIO(raw))
     section = doc.sections[0]
