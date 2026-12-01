@@ -84,6 +84,7 @@ import approval_gate    # 书面结论回执闸门（只读 / 双闸门 / fail-c
 import auth             # 认证与分角色鉴权（微信/GitHub OAuth 真实/演示 / 管理员密码 / 会话）
 
 import local_accounts   # 本地账号体系（注册 / 密码登录 / 改密），恒为 personal
+import password_reset   # 找回密码（一次性令牌 + SMTP 发信）
 
 import embedding        # BGE / DashScope / hash 统一 embedding 适配层
 
@@ -313,6 +314,11 @@ async def auth_error(_request: Request, exc: auth.AuthError):
 @app.exception_handler(local_accounts.AccountError)
 async def account_error(_request: Request, exc: local_accounts.AccountError):
     """账号层错误：只回显稳定错误码 + 提示，绝不回显账号 / 密码 / 哈希。"""
+    return fail(exc.status, exc.code, exc.message)
+
+@app.exception_handler(password_reset.ResetError)
+async def reset_error(_request: Request, exc: password_reset.ResetError):
+    """找回密码错误：只回显稳定错误码 + 提示，绝不回显令牌 / 邮箱。"""
     return fail(exc.status, exc.code, exc.message)
 
 @app.exception_handler(Exception)

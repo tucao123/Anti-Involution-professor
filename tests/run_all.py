@@ -40,7 +40,7 @@ GROUPS: dict[str, list[tuple[str, str]]] = {
              ("python", "zy_knowledge_test.py"), ("python", "zy_knowledge_v2_test.py"),
              ("python", "zy_jtbd_test.py"), ("python", "zy_auth_test.py"),
              ("python", "zy_agent_graph_test.py"), ("python", "learning_links_test.py"),
-             ("python", "coach_rag_test.py"),
+             ("python", "coach_rag_test.py"), ("python", "password_reset_test.py"),
              ("python", "resume_polish_test.py"), ("python", "resume_export_test.py"),
              ("python", "phrase_cards_test.py"), ("python", "focus_template_test.py"),
              ("python", "default_template_test.py"),              ("python", "template_robustness_test.py"),

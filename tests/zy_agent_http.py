@@ -39,11 +39,12 @@ def main():
     st = get("/api/agents/status")
     ok("agents status 可用", st.get("ok") and st.get("framework") == "langgraph", st)
 
-    # demo 登录
-    auth, c1 = post("/api/auth/github/authorize", {})
-    state = auth.get("state", "")
-    _, c2 = post("/api/auth/github/demo/confirm", {"state": state}, c1.split(";")[0])
-    cookie = c2.split(";")[0] or c1.split(";")[0]
+    # 正式注册即登录（演示扫码已退役）
+    import uuid
+    ident = "agent_%s" % uuid.uuid4().hex[:10]
+    _, c1 = post("/api/auth/register", {
+        "identifier": ident, "password": "TestPass2026!", "name": "Agent 测试"})
+    cookie = c1.split(";")[0]
     sess = get("/api/auth/session", cookie)
     ok("登录成功", sess.get("authenticated") or sess.get("logged_in") or bool(sess.get("user")), sess)
 

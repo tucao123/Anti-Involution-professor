@@ -115,8 +115,8 @@ def main():
                    str(r.status_code))
 
             personal = TestClient(server.app)
-            st = personal.post("/api/auth/wechat/authorize", json={}).json()["state"]
-            personal.post("/api/auth/wechat/demo/confirm", json={"state": st})
+            from auth_test_helper import register_session
+            register_session(personal, tag="pc")
             r = personal.post("/api/admin/phrase-cards", json=good)
             ok("个人写卡片 403", r.status_code == 403 and r.json().get("error") == "FORBIDDEN",
                str(r.status_code))

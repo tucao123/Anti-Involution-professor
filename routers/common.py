@@ -22,6 +22,7 @@ from typing import Annotated, Any, Literal
 import approval_gate
 import auth
 import local_accounts
+import password_reset
 import embedding
 import job_info
 import jtbd
@@ -307,6 +308,15 @@ class AuthWechatCallbackRequest(BaseModel):
 class AuthWxMiniLoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(min_length=8, max_length=128)
+
+class AuthPasswordForgotRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    identifier: str = Field(min_length=1, max_length=120)
+
+class AuthPasswordResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class AuthAdminLoginRequest(BaseModel):

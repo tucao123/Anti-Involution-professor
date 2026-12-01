@@ -160,8 +160,8 @@ def main():
            str(r.status_code))
 
         personal = TestClient(server.app)
-        st = personal.post("/api/auth/wechat/authorize", json={}).json()["state"]
-        personal.post("/api/auth/wechat/demo/confirm", json={"state": st})
+        from auth_test_helper import register_session
+        register_session(personal, tag="rex")
         r = personal.post("/api/admin/resume-templates/upload", files={"file": ("t.docx", raw)},
                           data={"id": "person_tpl", "name": "个人"})
         ok("个人上传 403", r.status_code == 403 and r.json().get("error") == "FORBIDDEN",

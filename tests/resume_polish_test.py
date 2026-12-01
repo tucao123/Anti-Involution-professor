@@ -86,8 +86,8 @@ def main():
            str(resp.status_code))
 
         personal = TestClient(server.app)
-        st = personal.post("/api/auth/wechat/authorize", json={}).json()["state"]
-        personal.post("/api/auth/wechat/demo/confirm", json={"state": st})
+        from auth_test_helper import register_session
+        register_session(personal, tag="pol")
         for path in write_paths:
             resp = personal.post(path, json={})
             ok("个人写管理模板 403 " + path.rsplit("/", 1)[-1],

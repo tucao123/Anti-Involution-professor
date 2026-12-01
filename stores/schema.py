@@ -40,6 +40,19 @@ CREATE TABLE IF NOT EXISTS zhiyin_source_assessments (
 );
 """
 
+# 账号表单独定义：只存不可逆索引（slot/sub）与 AES-GCM 加密后的账号 blob，
+# 明文账号、昵称、密码均不落盘，符合「原文零落盘 / 不进审计库」口径。
+# 由 local_accounts._pg_conn() 与 deploy/sql/001_init.sql 共用（保持字段一致）。
+ACCOUNTS_DDL = """
+CREATE TABLE IF NOT EXISTS zhiyin_accounts (
+    slot        TEXT PRIMARY KEY,
+    blob        TEXT NOT NULL,
+    sub         TEXT NOT NULL,
+    created_at  TEXT,
+    updated_at  TEXT
+);
+"""
+
 SQLITE_DDL = """
 -- 职引者 · SQLite 降级库（幂等），表结构与 PostgreSQL 逻辑等价
 CREATE TABLE IF NOT EXISTS zhiyin_events (

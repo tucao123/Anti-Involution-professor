@@ -32,3 +32,14 @@ CREATE TABLE IF NOT EXISTS zhiyin_source_assessments (
     verdict     TEXT,
     detail      JSONB NOT NULL DEFAULT '{}'::jsonb
 );
+
+-- 账号表（与 stores/schema.py::ACCOUNTS_DDL 一致）：
+-- slot/sub 为不可逆哈希索引，blob 为 AES-GCM 加密后的账号记录；
+-- 明文账号、昵称、密码均不落盘。
+CREATE TABLE IF NOT EXISTS zhiyin_accounts (
+    slot        TEXT PRIMARY KEY,
+    blob        TEXT NOT NULL,
+    sub         TEXT NOT NULL,
+    created_at  TEXT,
+    updated_at  TEXT
+);

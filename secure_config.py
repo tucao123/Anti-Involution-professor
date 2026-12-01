@@ -92,13 +92,22 @@ DEFAULTS: dict[str, str] = {
     # required：所有受保护写端点必须带有效令牌且角色匹配。正式部署应设 required。
     "AUTH_MODE": "optional",
     "AUTH_SESSION_TTL": "86400",
-    "AUTH_DEMO_ENABLED": "true",   # 未配置真实微信/GitHub 凭据时开放标注清楚的演示快捷登录
+    "AUTH_DEMO_ENABLED": "false",  # 正式部署关闭一切演示身份；仅本地回归需要时显式开启
     "WX_MINI_DEMO_ENABLED": "false", # 小程序演示登录：未配置 MINIPROGRAM_APPID/SECRET 时显式开启，签发 demo 身份
     "AUTH_REQUIRE_LOGIN": "true",  # 页面级强制登录：未登录访问工作台自动跳转登录页
     "AUTH_LOCAL_ACCOUNTS": "true", # 本地账号注册/登录/改密（用户名或邮箱 + 密码）
     # 会话 cookie 传输属性：本地 http 保持 secure=false；正式 https 部署须置 true。
     "AUTH_COOKIE_SECURE": "false",
     "AUTH_COOKIE_SAMESITE": "lax", # 跨站部署 + https 时可改为 none（须同时 secure=true）
+    "AUTH_ACCOUNTS_BACKEND": "file", # 账号存储：file（本地/测试）或 postgres（正式部署）
+    # 找回密码：SMTP over SSL（465）或 STARTTLS（587）。SMTP_PASS 为邮箱授权码，属密钥。
+    "SMTP_HOST": "",
+    "SMTP_PORT": "465",
+    "SMTP_SECURITY": "ssl",   # ssl(465) / starttls(587)
+    "SMTP_USER": "",
+    "SMTP_FROM_NAME": "职引者 ZHIYIN",
+    "SMTP_RESET_TTL": "1800", # 重置链接有效期（秒），默认 30 分钟
+    "APP_BASE_URL": "",       # 重置链接域名，如 http://49.232.124.50（无域名时填 IP）
     # JTBD 技能语义兜底：关键词未命中时用服务端固定本地 BGE 算相似度，超阈值标「待核实」。
     # 仅当 embedding 返回语义向量时生效；hash 降级时自动关闭，不编造结论。
     "JTBD_SEMANTIC_FALLBACK": "true",
@@ -113,6 +122,7 @@ SECRET_KEYS = frozenset({
     "MINIPROGRAM_APPID", "MINIPROGRAM_APPSECRET",
     "GITHUB_CLIENT_ID", "GITHUB_SECRET", "GITHUB_REDIRECT_URI",
     "AUTH_SECRET", "ADMIN_PASSWORD_HASH", "ZHIYIN_PII_KEY",
+    "SMTP_PASS",  # 邮箱授权码，绝不回显
 })
 
 # 笔记式标签 → 内部键名。只登记本项目会用到的，其余 provider 一律跳过。

@@ -53,39 +53,52 @@ check(auth.verify(t2) is not None, "撤销前有效")
 auth.revoke(t2)
 check(auth.verify(t2) is None, "登出撤销后失效")
 
-# ---- 3. 状态 / CSRF state ----
+# ---- 3. 状态 / CSRF state（演示通道已退役） ----
 w = auth.wechat_mode()
-check(w["mode"] in ("real", "demo"), "微信模式取值合法")
+check(w["mode"] in ("real", "unavailable"), "微信模式取值合法（无 demo）")
+check(w["demo_allowed"] is False, "微信演示通道已关闭")
 check(isinstance(w["real_oauth_ready"], bool), "真实 OAuth 就绪标记是布尔")
-s = auth.new_state("demo")
+s = auth.new_state("real")
 check(len(s) >= 16, "state 长度足够")
-check(auth.demo_confirm(s)["demo"] is True, "演示确认返回演示身份")
+# 演示确认入口已彻底退役：无论传什么 state 都拒绝签发身份
 try:
     auth.demo_confirm(s)
+    check(False, "演示扫码确认入口已关闭")
+except auth.AuthError as e:
+    check(e.code == "DEMO_DISABLED", "演示扫码确认入口已关闭")
+try:
+    auth.github_demo_confirm(s)
+    check(False, "GitHub 演示确认入口已关闭")
+except auth.AuthError as e:
+    check(e.code == "DEMO_DISABLED", "GitHub 演示确认入口已关闭")
+try:
+    auth.consume_state(s, "real")
+    check(True, "真实 state 可一次性消费")
+except auth.AuthError as e:
+    check(False, "真实 state 可一次性消费")
+try:
+    auth.consume_state(s, "real")
     check(False, "state 一次性（重放被拒）")
 except auth.AuthError as e:
     check(e.code == "INVALID_STATE", "state 一次性（重放被拒）")
-try:
-    auth.consume_state(s, "real")
-    check(False, "state 模式不匹配被拒")
-except auth.AuthError as e:
-    check(e.code == "INVALID_STATE", "state 模式不匹配被拒")
 
-# ---- 4. 管理员密码闸门 ----
+# ---- 4. 管理员密码闸门（无演示凭据，仅认正式哈希） ----
 with patch("auth.secure_config.secret", side_effect=lambda k: None):
-    with patch.object(auth.cfg, "flag", return_value=True):
-        try:
-            auth.admin_login("wrong", "127.0.0.1")
-            check(False, "错误演示密码被拒")
-        except auth.AuthError as e:
-            check(e.code == "BAD_CREDENTIALS", "错误演示密码被拒")
-        ok = auth.admin_login("zhiyin-admin-demo-2026", "127.0.0.1")
-        check(ok["role"] == "admin" and ok["demo"] is True, "本机演示密码登录成功且标注演示")
-        try:
-            auth.admin_login("zhiyin-admin-demo-2026", "8.8.8.8")
-            check(False, "远程使用演示凭据被拒")
-        except auth.AuthError as e:
-            check(e.code == "DEMO_REMOTE_DENIED", "远程使用演示凭据被拒")
+    try:
+        auth.admin_login("anything", "127.0.0.1")
+        check(False, "未配置哈希时管理员登录被拒（含本机）")
+    except auth.AuthError as e:
+        check(e.code == "ADMIN_NOT_CONFIGURED", "未配置哈希时管理员登录被拒（含本机）")
+    st = auth.admin_status()
+    check(st["configured"] is False and st["demo_credential"] is False,
+          "管理员状态无演示凭据")
+# 远程同样不能靠 client_host 绕过（反代下 host 恒为 127.0.0.1，参数已被忽略）
+with patch("auth.secure_config.secret", side_effect=lambda k: None):
+    try:
+        auth.admin_login("old-demo-password-any-value", "8.8.8.8")
+        check(False, "未配置哈希时任意密码均被拒")
+    except auth.AuthError as e:
+        check(e.code == "ADMIN_NOT_CONFIGURED", "未配置哈希时任意密码均被拒")
 
 # pbkdf2 哈希校验
 h = auth.make_admin_hash("StrongPass2026")
@@ -127,16 +140,26 @@ try:
     from fastapi.testclient import TestClient
     import server
 
+    from auth_test_helper import isolate_accounts, register_session
+    isolate_accounts()
     with TestClient(server.app) as client:
         # 页面与公开端点
         check(client.get("/login.html").status_code == 200, "登录页可访问")
         check(client.get("/api/auth/status").json()["ok"] is True, "auth/status 公开可读")
         check(client.get("/api/auth/session").json()["logged_in"] is False, "匿名会话显示未登录")
 
-        # 演示扫码 → 个人 cookie
-        st = client.post("/api/auth/wechat/authorize", json={}).json()["state"]
-        r = client.post("/api/auth/wechat/demo/confirm", json={"state": st})
-        check(r.status_code == 200 and r.json()["role"] == "personal", "演示扫码签发个人会话")
+        # 演示端点已退役：authorize 未配置真实 OAuth 返回 503，demo/confirm 返回 410
+        wa = client.post("/api/auth/wechat/authorize", json={})
+        check(wa.status_code == 503, "微信演示 authorize 已关闭（503）")
+        wc = client.post("/api/auth/wechat/demo/confirm", json={"state": "x" * 20})
+        check(wc.status_code == 410, "微信 demo/confirm 端点已下线（410）")
+        gc = client.post("/api/auth/github/demo/confirm", json={"state": "x" * 20})
+        check(gc.status_code == 410, "GitHub demo/confirm 端点已下线（410）")
+
+        # 正式注册 → 个人 cookie
+        rr = register_session(client, tag="zyauth")
+        check(rr.status_code == 200 and rr.json()["role"] == "personal"
+              and rr.json()["demo"] is False, "正式注册签发个人会话（非演示）")
         check(client.get("/api/auth/session").json()["role"] == "personal", "个人会话 cookie 生效")
 
         # required 模式：中间件按角色拦截（用知识入库写端点做载体，传占位 id 不产生副作用）
@@ -149,8 +172,7 @@ try:
                   "required：匿名写管理端点返回 401")
 
             personal_client = TestClient(server.app)
-            st2 = personal_client.post("/api/auth/wechat/authorize", json={}).json()["state"]
-            personal_client.post("/api/auth/wechat/demo/confirm", json={"state": st2})
+            register_session(personal_client, tag="zypers")
             resp = personal_client.post(_ADMIN_WRITE, json=_ADMIN_BODY)
             check(resp.status_code == 403 and resp.json().get("error") == "FORBIDDEN",
                   "required：个人令牌写管理端点返回 403")

@@ -200,13 +200,20 @@ def main():
        [s["step"] for s in stepped["data"]["stacks"]] == [3, 3, 3],
        str([s["step"] for s in stepped["data"]["stacks"]]))
 
-    # dispatch 降级：强制 legacy 模式
+    # dispatch 降级：强制 legacy 模式（mock 掉降级生成器，本测试设计上不依赖真实 LLM）
     from agents import dispatch
     orig_fw = dispatch.framework
+    orig_legacy = dispatch.legacy_generate
     dispatch.framework = lambda: "legacy"
-    r = dispatch.run("insight", {"sample_text": "SQL", "skills": [], "target_role": "x"})
-    ok("legacy 模式可运行", r.get("data") is not None and r.get("framework") == "legacy", str(r)[:200])
-    dispatch.framework = orig_fw
+    dispatch.legacy_generate = lambda *a, **k: {
+        "ok": True, "data": {"stub": True}, "framework": "legacy",
+    }
+    try:
+        r = dispatch.run("insight", {"sample_text": "SQL", "skills": [], "target_role": "x"})
+        ok("legacy 模式可运行", r.get("data") is not None and r.get("framework") == "legacy", str(r)[:200])
+    finally:
+        dispatch.legacy_generate = orig_legacy
+        dispatch.framework = orig_fw
 
     # dispatch 把 /api/llm 的 learning_path 映射到新图
     orig_lg_run = lg.run

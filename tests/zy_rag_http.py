@@ -160,15 +160,17 @@ check(s == 200 and j["audit"]["chain_ok"], "隐私状态与审计链回归")
 # 安全加固后 /api/privacy/audit 强制登录：匿名必须 401，登录后才返回审计链
 s, j = req("/api/privacy/audit")
 check(s == 401 and j.get("error") == "AUTH_REQUIRED", "审计接口匿名拒绝 401")
-# 带演示会话访问：验证审计链完整
+# 带正式注册会话访问：验证审计链完整（演示扫码已退役）
 import urllib.request as _ur
+import uuid as _uuid
 from http.cookiejar import CookieJar
 _cj = CookieJar()
 _op = _ur.build_opener(_ur.HTTPCookieProcessor(_cj))
-_st = json.loads(_op.open(_ur.Request(BASE + "/api/auth/wechat/authorize",
-    data=b"{}", headers={"Content-Type": "application/json"}), timeout=15).read())["state"]
-_op.open(_ur.Request(BASE + "/api/auth/wechat/demo/confirm",
-    data=json.dumps({"state": _st}).encode(), headers={"Content-Type": "application/json"}), timeout=15)
+_ident = "rag_%s" % _uuid.uuid4().hex[:10]
+_op.open(_ur.Request(BASE + "/api/auth/register",
+    data=json.dumps({"identifier": _ident, "password": "TestPass2026!",
+                     "name": "RAG 测试"}).encode(),
+    headers={"Content-Type": "application/json"}), timeout=15)
 _ch = _op.open(BASE + "/api/privacy/audit", timeout=15).read().decode()
 check(json.loads(_ch).get("chain_ok") is True, "审计接口登录后链完整")
 

@@ -17,8 +17,6 @@ def auth_admin_login(req: AuthAdminLoginRequest, request: Request):
     token = auth.issue(ident["role"], ident["sub"], ident["name"], demo=ident["demo"])
     body: dict[str, Any] = {"ok": True, "logged_in": True, "role": ident["role"],
                             "name": ident["name"], "demo": ident["demo"]}
-    if ident["demo"]:
-        body["notice"] = "演示凭据登录，正式部署请配置 ADMIN_PASSWORD_HASH"
     r = JSONResponse(content=body)
     _set_session_cookie(r, token)
     return r
@@ -26,14 +24,11 @@ def auth_admin_login(req: AuthAdminLoginRequest, request: Request):
 @router.post("/api/auth/github/authorize")
 def auth_github_authorize():
     gm = auth.github_mode()
-    state = auth.new_state("github-real" if gm["real_oauth_ready"] else "github-demo")
-    if gm["real_oauth_ready"]:
-        return {"ok": True, "mode": "real", "authorize_url": auth.github_authorize_url(state),
-                "state": state}
-    if not gm["demo_allowed"]:
-        return fail(403, "DEMO_DISABLED", "演示授权已关闭，且未配置 GitHub OAuth 凭据")
-    return {"ok": True, "mode": "demo", "authorize_url": None, "state": state,
-            "demo_notice": "未配置 GitHub OAuth 凭据，当前为本地演示授权，非真实 GitHub 登录"}
+    if not gm["real_oauth_ready"]:
+        return fail(503, "OAUTH_NOT_CONFIGURED", "GitHub 登录未配置，请使用账号密码登录")
+    state = auth.new_state("github-real")
+    return {"ok": True, "mode": "real", "authorize_url": auth.github_authorize_url(state),
+            "state": state}
 
 @router.post("/api/auth/github/callback")
 def auth_github_callback(req: AuthWechatCallbackRequest):
@@ -47,13 +42,7 @@ def auth_github_callback(req: AuthWechatCallbackRequest):
 
 @router.post("/api/auth/github/demo/confirm")
 def auth_github_demo_confirm(req: AuthGithubDemoConfirmRequest):
-    ident = auth.github_demo_confirm(req.state)
-    token = auth.issue(ident["role"], ident["sub"], ident["name"], demo=True)
-    r = JSONResponse(content={"ok": True, "logged_in": True, "role": ident["role"],
-                              "name": ident["name"], "demo": True,
-                              "notice": "GitHub 演示身份，不代表真实 GitHub 用户"})
-    _set_session_cookie(r, token)
-    return r
+    return fail(410, "DEMO_RETIRED", "GitHub 演示授权已下线，请使用账号密码或正式 OAuth 登录")
 
 @router.post("/api/auth/logout")
 def auth_logout(request: Request):
@@ -70,6 +59,32 @@ def auth_password_change(req: AuthPasswordChangeRequest, request: Request):
         raise auth.AuthError("AUTH_REQUIRED", "请先登录后再修改密码", 401)
     result = local_accounts.change_password(ident["sub"], req.old_password, req.new_password)
     return {"ok": True, "changed_at": result["changed_at"]}
+
+@router.post("/api/auth/password/forgot")
+def auth_password_forgot(req: AuthPasswordForgotRequest):
+    """发起找回密码：命中邮箱账号且已配置 SMTP 时发送一次性重置链接。
+    账号是否存在不对外区分，始终返回同一结构防枚举。"""
+    try:
+        result = password_reset.request_reset(req.identifier)
+    except password_reset.ResetError as exc:
+        return fail(exc.status, exc.code, exc.message)
+    # 无论是否命中，对外都只报 ok（命中与否的差异仅在是否真的发信）
+    return {"ok": True, "message": "若该邮箱已注册，重置链接已发送，请查收邮件"}
+
+
+@router.post("/api/auth/password/reset")
+def auth_password_reset(req: AuthPasswordResetRequest):
+    """用邮件里的一次性令牌设置新密码。"""
+    try:
+        return password_reset.confirm_reset(req.token, req.new_password)
+    except password_reset.ResetError as exc:
+        return fail(exc.status, exc.code, exc.message)
+
+
+@router.get("/api/auth/password/reset/status")
+def auth_password_reset_status():
+    return {"ok": True, **password_reset.status()}
+
 
 @router.post("/api/auth/password/login")
 def auth_password_login(req: AuthPasswordLoginRequest):
@@ -94,7 +109,8 @@ def auth_providers():
             "github": {"mode": a["github"]["mode"],
                        "ready": a["github"]["real_oauth_ready"],
                        "demo_allowed": a["github"]["demo_allowed"]},
-            "admin": {"mode": "password", "demo": a["admin"]["demo_credential"]},
+            "admin": {"mode": "password", "demo": a["admin"]["demo_credential"],
+                      "configured": a["admin"]["configured"]},
         },
         "page_login_required": a["page_login_required"],
     }
@@ -136,14 +152,10 @@ def auth_status():
 @router.post("/api/auth/wechat/authorize")
 def auth_wechat_authorize():
     wm = auth.wechat_mode()
-    state = auth.new_state("real" if wm["real_oauth_ready"] else "demo")
-    if wm["real_oauth_ready"]:
-        return {"ok": True, "mode": "real", "authorize_url": auth.authorize_url(state), "state": state}
-    if not wm["demo_allowed"]:
-        return fail(403, "DEMO_DISABLED", "演示扫码已关闭，且未配置微信开放平台凭据")
-    # 演示模式：无真实二维码，返回本地确认所需的 state，前端明确标注「演示」
-    return {"ok": True, "mode": "demo", "authorize_url": None, "state": state,
-            "demo_notice": "未配置微信开放平台凭据，当前为本地演示扫码，非真实微信登录"}
+    if not wm["real_oauth_ready"]:
+        return fail(503, "OAUTH_NOT_CONFIGURED", "微信登录未配置，请使用账号密码登录")
+    state = auth.new_state("real")
+    return {"ok": True, "mode": "real", "authorize_url": auth.authorize_url(state), "state": state}
 
 @router.post("/api/auth/wechat/callback")
 def auth_wechat_callback(req: AuthWechatCallbackRequest):
@@ -156,13 +168,7 @@ def auth_wechat_callback(req: AuthWechatCallbackRequest):
 
 @router.post("/api/auth/wechat/demo/confirm")
 def auth_wechat_demo_confirm(req: AuthDemoConfirmRequest):
-    ident = auth.demo_confirm(req.state)
-    token = auth.issue(ident["role"], ident["sub"], ident["name"], demo=True)
-    r = JSONResponse(content={"ok": True, "logged_in": True, "role": ident["role"],
-                              "name": ident["name"], "demo": True,
-                              "notice": "演示身份，不代表真实微信用户"})
-    _set_session_cookie(r, token)
-    return r
+    return fail(410, "DEMO_RETIRED", "微信演示扫码已下线，请使用账号密码或正式 OAuth 登录")
 
 @router.get("/api/github/repo")
 def github_repo(owner: str = "", repo: str = ""):

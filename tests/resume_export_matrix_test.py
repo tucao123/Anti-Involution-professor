@@ -127,8 +127,8 @@ def atoms(sample: dict, slot: str) -> list[str]:
 
 def main():
     client = TestClient(server.app)
-    st = client.post("/api/auth/wechat/authorize", json={}).json()["state"]
-    client.post("/api/auth/wechat/demo/confirm", json={"state": st})
+    from auth_test_helper import register_session
+    register_session(client, tag="mx")
     templates = [t["meta"] for t in store.list_enabled()]
     ok("存在可测的启用模板", bool(templates), str(templates))
 

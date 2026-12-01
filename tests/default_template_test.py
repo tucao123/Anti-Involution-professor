@@ -203,8 +203,8 @@ def main():
     from unittest.mock import patch
     import server
     extract_client = TestClient(server.app)
-    state = extract_client.post("/api/auth/wechat/authorize", json={}).json()["state"]
-    extract_client.post("/api/auth/wechat/demo/confirm", json={"state": state})
+    from auth_test_helper import register_session
+    register_session(extract_client, tag="tpl")
     with patch.object(local_vlm, "extract", return_value={
             "education": "本科", "education_detail": "某学校 计算机", "contact": "13800000000 / a@b.com"}), \
             patch.object(local_vlm, "coerce_profile", return_value={

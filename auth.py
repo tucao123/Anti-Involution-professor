@@ -5,13 +5,13 @@
 设计原则（与全项目数据边界一致）：
 1. 凭据只留在进程内存：微信 appsecret / AUTH_SECRET / 管理员密码哈希均来自 secure_config，
    不写入任何项目文件、不打印到日志、不回显给浏览器（public_view 只报是否配置）。
-2. 微信扫码走开放平台标准 OAuth2（qrconnect → code → access_token → userinfo）。
-   未配置 AppID/Secret/回调域名时，明确降级为「演示扫码」：本地生成 state + 模拟二维码，
-   用户点「确认扫码」后签发【演示身份】，并在每个响应里标注 demo=true，绝不伪装成真实微信。
+2. 微信/GitHub 登录走标准 OAuth2；未配置凭据即「不可用」，不签发任何演示身份。
+   演示扫码 / 演示授权入口已退役（返回 410），公网部署不存在一键伪造身份的通道。
 3. 会话是 HMAC 签名的无状态令牌（base64url(payload).hex(hmac)），存 httpOnly cookie；
    openid 只保留截断哈希，不落盘、不进画像、不入向量库。登出用进程内 nonce 撤销表。
-4. 管理员只能密码登录：密码用 pbkdf2_sha256 哈希校验（config.compare_digest），
-   未配置 ADMIN_PASSWORD_HASH 时开放一个「本机演示凭据」，且仅允许回环地址使用。
+4. 管理员只能密码登录：密码用 PBKDF2-HMAC-SHA256 哈希校验（沿用历史标签 pbkdf2_sha256），
+   必须配置 ADMIN_PASSWORD_HASH，未配置则登录不可用；绝不再按 client.host「本机放行」——
+   nginx 反代后该值恒为 127.0.0.1，是公网越权的管理员后门。
 5. 分角色：personal 可访问普通写端点；admin 才可访问管理写端点。
    AUTH_MODE=off 不校验；optional（默认，本地研究/回归）带令牌则严格校验角色、无令牌放行；
    required（正式部署）所有受保护写端点必须带有效令牌且角色匹配。
@@ -58,9 +58,6 @@ def token_from(request) -> str | None:
     if header.lower().startswith("bearer "):
         return header[7:].strip() or None
     return None
-
-# 演示凭据（仅本机、仅未配置 ADMIN_PASSWORD_HASH 时生效）。只存哈希，不存明文常量之外的用途。
-_DEMO_ADMIN_PASSWORD = "zhiyin-admin-demo-2026"
 
 # ---- 进程内状态（重启即失效，正是「凭据只在内存」的要求） ----
 _SECRET = (secure_config.secret("AUTH_SECRET") or os.environ.get("AUTH_SECRET") or "").strip()
@@ -146,9 +143,10 @@ def revoke(token: str | None) -> None:
             _REVOKED.clear()
 
 
-# 哈希前缀保留历史标签 pbkdf2_sha256（兼容已有 ADMIN_PASSWORD_HASH 与回归断言），
-# 底层一律用 Python 标准库 hashlib.pbkdf2_hmac：此前依赖定制环境注入的
-# hashlib.pbkdf2_hmac 别名，部署到标准服务器 Python 会 AttributeError 崩溃，属部署阻塞隐患。
+# 哈希前缀保留历史标签 pbkdf2_sha256（兼容已有 ADMIN_PASSWORD_HASH / 账号哈希与回归断言），
+# 底层统一改用 Python 标准库 hashlib.pbkdf2_hmac。此前依赖定制环境注入的 hashlib.pbkdf2_hmac
+# 别名，换一台标准服务器 Python 就会 AttributeError 崩溃；两者算法完全等价（已逐字节验证），
+# 因此旧哈希无需迁移，新旧环境可交叉校验。
 _PW_SCHEME = "pbkdf2_sha256"
 
 
@@ -201,15 +199,15 @@ def _github_config() -> dict[str, str]:
 
 
 def wechat_mode() -> dict[str, Any]:
-    """返回当前微信登录形态。real=配置齐全走开放平台；demo=本地演示，明确标注。"""
+    """返回微信登录形态。正式部署只认 real（开放平台标准 OAuth2）；
+    未配置即 unavailable，不再签发演示身份。"""
     c = _wechat_config()
     real = bool(c["appid"] and c["secret"] and c["redirect"]
                 and c["redirect"].startswith("https://"))
-    demo_allowed = cfg.flag("AUTH_DEMO_ENABLED", True)
     return {
-        "mode": "real" if real else "demo",
+        "mode": "real" if real else "unavailable",
         "real_oauth_ready": real,
-        "demo_allowed": demo_allowed,
+        "demo_allowed": False,
         "configured": {
             "appid": bool(c["appid"]),
             "appsecret": bool(c["secret"]),
@@ -217,7 +215,7 @@ def wechat_mode() -> dict[str, Any]:
         },
         "reason": ("微信开放平台配置齐全，走标准扫码登录" if real else
                    "未配置 WECHAT_APPID / WECHAT_APPSECRET / WECHAT_REDIRECT_URI(https)，"
-                   "降级为本地演示扫码（非真实微信登录）"),
+                   "微信登录不可用；请配置开放平台凭据后使用"),
     }
 
 
@@ -344,14 +342,14 @@ def github_mode() -> dict[str, Any]:
     real = bool(c["client_id"] and c["secret"] and c["redirect"]
                 and c["redirect"].startswith("https://"))
     return {
-        "mode": "real" if real else "demo",
+        "mode": "real" if real else "unavailable",
         "real_oauth_ready": real,
-        "demo_allowed": cfg.flag("AUTH_DEMO_ENABLED", True),
+        "demo_allowed": False,
         "configured": {"client_id": bool(c["client_id"]),
                        "secret": bool(c["secret"]), "redirect_uri": bool(c["redirect"])},
         "reason": ("GitHub OAuth App 配置齐全，走标准授权码登录" if real else
                    "未配置 GITHUB_CLIENT_ID / GITHUB_SECRET / GITHUB_REDIRECT_URI(https)，"
-                   "降级为本地演示授权（非真实 GitHub 登录）"),
+                   "GitHub 登录不可用；请配置 OAuth App 后使用"),
     }
 
 
@@ -417,53 +415,41 @@ def exchange_github_code(code: str, state: str) -> dict[str, Any]:
 
 
 def github_demo_confirm(state: str) -> dict[str, Any]:
-    """演示 GitHub 授权：校验 state 后签发【演示个人身份】，按会话隔离 sub。"""
-    if not cfg.flag("AUTH_DEMO_ENABLED", True):
-        raise AuthError("DEMO_DISABLED", "演示授权已关闭", 403)
-    rec = consume_state(state, "github-demo")
-    sub = "gh-demo:" + hashlib.sha256((state + "|" + str(rec["exp"])).encode("utf-8")).hexdigest()[:12]
-    return {"role": ROLE_PERSONAL, "sub": sub, "name": "GitHub 演示用户", "demo": True}
+    """演示 GitHub 授权入口已退役：正式部署不经此路径签发身份。"""
+    raise AuthError("DEMO_DISABLED", "演示授权已关闭，请使用正式 GitHub 登录或账号密码", 403)
 
 
 def demo_confirm(state: str) -> dict[str, Any]:
-    """演示扫码：校验 state 后签发【演示个人身份】，与真实微信严格区分。"""
-    if not cfg.flag("AUTH_DEMO_ENABLED", True):
-        raise AuthError("DEMO_DISABLED", "演示扫码已关闭", 403)
-    rec = consume_state(state, "demo")
-    # 演示身份也要按会话隔离：个人空间的自带 API 配置按 sub 存储，
-    # 若所有演示用户共用同一 sub，会互相看到对方的设置。用一次性 state 派生唯一 sub。
-    sub = "demo:" + hashlib.sha256((state + "|" + str(rec["exp"])).encode("utf-8")).hexdigest()[:12]
-    return {"role": ROLE_PERSONAL, "sub": sub, "name": "演示用户", "demo": True}
+    """演示微信扫码入口已退役：正式部署不经此路径签发身份。"""
+    raise AuthError("DEMO_DISABLED", "演示扫码已关闭，请使用正式微信登录或账号密码", 403)
 
 
 # ---------------------------------------------------------------------------
 # 管理员密码登录
 # ---------------------------------------------------------------------------
 def admin_status() -> dict[str, Any]:
+    """管理员登录只认正式密码哈希，不再提供任何演示凭据（公网部署安全要求）。"""
     configured = bool((secure_config.secret("ADMIN_PASSWORD_HASH") or "").strip())
     return {
-        "password_source": "env-hash" if configured else "local-demo",
-        "demo_credential": not configured,
-        "loopback_only_demo": not configured,
+        "password_source": "env-hash" if configured else "not-configured",
+        "configured": configured,
+        "demo_credential": False,
+        "loopback_only_demo": False,
         "reason": ("管理员密码哈希来自 ADMIN_PASSWORD_HASH" if configured else
-                   "未配置 ADMIN_PASSWORD_HASH，使用本机演示凭据（仅 127.0.0.1 / ::1 可用，"
-                   "正式部署必须配置哈希）"),
+                   "未配置 ADMIN_PASSWORD_HASH，管理员登录不可用；"
+                   "请用 python -c 'import auth;print(auth.make_admin_hash(...))' 生成后写入配置"),
     }
 
 
 def admin_login(password: str, client_host: str = "") -> dict[str, Any]:
+    """管理员密码登录。client_host 仅保留兼容签名，绝不用于放行——
+    经 nginx 反代后 request.client.host 恒为 127.0.0.1，任何基于它的「本机放行」
+    都会把公网请求误判为本机。正式部署必须配置 ADMIN_PASSWORD_HASH。"""
     if not isinstance(password, str) or not (1 <= len(password) <= 128):
         raise AuthError("INVALID_PASSWORD", "密码格式非法", 400)
     stored = (secure_config.secret("ADMIN_PASSWORD_HASH") or "").strip()
     if not stored:
-        host = (client_host or "").strip()
-        if host not in ("127.0.0.1", "::1", "localhost"):
-            raise AuthError("DEMO_REMOTE_DENIED", "演示凭据仅允许本机使用；请配置 ADMIN_PASSWORD_HASH", 403)
-        if not cfg.flag("AUTH_DEMO_ENABLED", True):
-            raise AuthError("DEMO_DISABLED", "演示登录已关闭", 403)
-        if not hmac.compare_digest(password, _DEMO_ADMIN_PASSWORD):
-            raise AuthError("BAD_CREDENTIALS", "密码错误", 401)
-        return {"role": ROLE_ADMIN, "sub": "admin:local-demo", "name": "管理员（演示）", "demo": True}
+        raise AuthError("ADMIN_NOT_CONFIGURED", "管理员密码未配置，登录不可用", 503)
     if not _verify_pw(password, stored):
         raise AuthError("BAD_CREDENTIALS", "密码错误", 401)
     return {"role": ROLE_ADMIN, "sub": "admin", "name": "管理员", "demo": False}

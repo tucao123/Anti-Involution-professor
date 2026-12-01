@@ -92,22 +92,22 @@ try:
             "identifier": "flowuser", "password": "NewPass1234"}).status_code == 200,
             "新密码可登录")
 
-        # 6. GitHub 演示授权：authorize → demo confirm
+        # 6. GitHub 演示通道已退役：未配置 OAuth 时明确不可用
         gh = client.post("/api/auth/github/authorize", json={})
-        check(gh.status_code == 200 and gh.json()["mode"] == "demo", "GitHub 未配置时降级演示")
-        ghd = client.post("/api/auth/github/demo/confirm", json={"state": gh.json()["state"]})
-        check(ghd.status_code == 200 and ghd.json()["demo"] is True, "GitHub 演示登录成功且标注演示")
-        gs = client.get("/api/auth/session").json()
-        check(gs["provider"] == "github", "会话识别为 GitHub 身份")
-        # 第三方演示身份无本地密码
-        chg = client.post("/api/auth/password/change", json={
-            "old_password": "x", "new_password": "NewPass1234"})
-        check(chg.status_code == 404, "第三方身份无本地密码，改密被拒")
+        check(gh.status_code == 503, "GitHub 未配置 OAuth 时返回 503（不再降级演示）")
+        ghd = client.post("/api/auth/github/demo/confirm", json={"state": "x" * 20})
+        check(ghd.status_code == 410, "GitHub demo/confirm 已下线（410）")
 
-        # 7. 微信演示登录仍可用
+        # 7. 微信演示通道同样关闭
         wx = client.post("/api/auth/wechat/authorize", json={})
-        wxd = client.post("/api/auth/wechat/demo/confirm", json={"state": wx.json()["state"]})
-        check(wxd.status_code == 200 and wxd.json()["role"] == "personal", "微信演示登录仍可用")
+        check(wx.status_code == 503, "微信未配置 OAuth 时返回 503")
+        wxd = client.post("/api/auth/wechat/demo/confirm", json={"state": "x" * 20})
+        check(wxd.status_code == 410, "微信 demo/confirm 已下线（410）")
+
+        # 7b. 未配置 ADMIN_PASSWORD_HASH 时管理员登录不可用（堵住公网后门）
+        client.post("/api/auth/logout", json={})
+        ad_denied = client.post("/api/auth/admin/login", json={"password": "any-password-value"})
+        check(ad_denied.status_code == 503, "未配置哈希时管理员登录不可用（503）")
 
         # 8. 管理员独立密码入口（本机 TestClient 演示凭据注入真实哈希）
         admin_hash = auth.make_admin_hash("AdminPass2026")

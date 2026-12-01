@@ -91,7 +91,73 @@ def _is_email(value: str) -> bool:
     return bool(_EMAIL_RE.match(value))
 
 
+def _backend() -> str:
+    """账号存储后端：file（默认，本地/测试）或 postgres（正式部署）。
+    显式配置，避免本地 5432 恰好开着时测试误写正式库。"""
+    return (secure_config.cfg.get("AUTH_ACCOUNTS_BACKEND", "file") or "file").strip().lower()
+
+
+def _pg_conn():
+    """复用项目 Postgres 配置建立独立连接；失败抛 AccountError，绝不静默降级到文件。"""
+    try:
+        import psycopg
+    except Exception as exc:
+        raise AccountError("DB_UNAVAILABLE", "Postgres 驱动不可用：%s" % type(exc).__name__, 503)
+    try:
+        conn = psycopg.connect(
+            connect_timeout=3,
+            host=secure_config.cfg.get("POSTGRES_HOST"),
+            port=secure_config.cfg.get("POSTGRES_PORT"),
+            dbname=secure_config.cfg.get("POSTGRES_DB"),
+            user=secure_config.cfg.get("POSTGRES_USER"),
+            sslmode=secure_config.cfg.get("POSTGRES_SSLMODE"),
+            password=secure_config.secret("POSTGRES_PASSWORD") or "",
+        )
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS zhiyin_accounts ("
+                "slot TEXT PRIMARY KEY, blob TEXT NOT NULL, sub TEXT NOT NULL, "
+                "created_at TEXT, updated_at TEXT)")
+        return conn
+    except Exception as exc:
+        raise AccountError("DB_UNAVAILABLE", "账号库连接失败：%s" % type(exc).__name__, 503)
+
+
+def _read_pg() -> dict[str, Any]:
+    conn = _pg_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT slot, blob FROM zhiyin_accounts")
+            return {str(r[0]): str(r[1]) for r in cur.fetchall()}
+    finally:
+        conn.close()
+
+
+def _write_pg(data: dict[str, Any]) -> None:
+    conn = _pg_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT slot FROM zhiyin_accounts")
+            existing = {str(r[0]) for r in cur.fetchall()}
+            for slot in existing - set(data):
+                cur.execute("DELETE FROM zhiyin_accounts WHERE slot=%s", (slot,))
+            now = _now()
+            for slot, blob in data.items():
+                rec = _decrypt(blob, slot) if isinstance(blob, str) else None
+                sub = (rec or {}).get("sub", "")
+                cur.execute(
+                    "INSERT INTO zhiyin_accounts(slot,blob,sub,created_at,updated_at) "
+                    "VALUES(%s,%s,%s,%s,%s) ON CONFLICT(slot) DO UPDATE SET "
+                    "blob=EXCLUDED.blob, sub=EXCLUDED.sub, updated_at=EXCLUDED.updated_at",
+                    (slot, blob, sub, now, now))
+    finally:
+        conn.close()
+
+
 def _read() -> dict[str, Any]:
+    if _backend() == "postgres":
+        return _read_pg()
     if not STORE_FILE.is_file():
         return {}
     try:
@@ -102,6 +168,9 @@ def _read() -> dict[str, Any]:
 
 
 def _write(data: dict[str, Any]) -> None:
+    if _backend() == "postgres":
+        _write_pg(data)
+        return
     STORE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = STORE_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -252,5 +321,39 @@ def status() -> dict[str, Any]:
         "accounts": count,
         "persistent": _PERSISTENT,
         "key_source": _KEY_SOURCE,
-        "password_hash": "pbkdf2_hmac-sha256",
+        "password_hash": "pbkdf2_hmac-sha256 (标签 pbkdf2_sha256)",
+        "backend": _backend(),
     }
+
+
+def migrate_file_to_postgres() -> dict[str, Any]:
+    """把 file 后端的账号原样迁移到 Postgres（blob 不解密、哈希不重算）。
+    返回 moved/skipped；重复执行幂等。迁移不改变后端配置，需手动设 AUTH_ACCOUNTS_BACKEND=postgres。"""
+    if not STORE_FILE.is_file():
+        return {"ok": True, "moved": 0, "skipped": 0, "reason": "无账号文件"}
+    try:
+        legacy = json.loads(STORE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "error": "账号文件读取失败：%s" % type(exc).__name__}
+    if not isinstance(legacy, dict) or not legacy:
+        return {"ok": True, "moved": 0, "skipped": 0, "reason": "无账号"}
+    conn = _pg_conn()
+    moved = skipped = 0
+    try:
+        with _LOCK, conn.cursor() as cur:
+            now = _now()
+            for slot, blob in legacy.items():
+                rec = _decrypt(blob, slot)
+                if not rec or not rec.get("sub"):
+                    skipped += 1
+                    continue
+                cur.execute(
+                    "INSERT INTO zhiyin_accounts(slot,blob,sub,created_at,updated_at) "
+                    "VALUES(%s,%s,%s,%s,%s) ON CONFLICT(slot) DO NOTHING",
+                    (slot, blob, rec["sub"], now, now))
+                moved += cur.rowcount or 0
+                if not cur.rowcount:
+                    skipped += 1
+    finally:
+        conn.close()
+    return {"ok": True, "moved": moved, "skipped": skipped}
