@@ -71,6 +71,21 @@ services:
       redis: { condition: service_healthy }
     restart: unless-stopped
 
+  # 本地模型跳板中继（可选）：共享 api 网络命名空间，把容器内 127.0.0.1:11434
+  # 转发到 SSH 反向隧道端点 172.18.0.1:15434（绑在 docker 内网网关，公网不可达）。
+  # 仅在 --profile vlm-tunnel 时启动；不启用时 api 的 local_vlm 仍是本地回环不可达，行为不变。
+  vlm-relay:
+    profiles: ["vlm-tunnel"]
+    image: zhiyin-api:latest
+    network_mode: "service:api"
+    volumes:
+      - ./deploy/vlm_relay.py:/app/vlm_relay.py:ro
+    command: ["python", "/app/vlm_relay.py"]
+    environment:
+      RELAY_LISTEN: "127.0.0.1:11434"
+      RELAY_TARGET: "172.18.0.1:15434"
+    restart: unless-stopped
+
   web:
     build:
       context: ./web
