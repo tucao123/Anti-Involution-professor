@@ -226,19 +226,33 @@ def _reset(slot: str) -> None:
     _FAILS.pop(slot, None)
 
 
+def check_password_strength(password: str, label: str = "密码") -> None:
+    """新设密码强度闸门：8-128 位，小写/大写/数字/符号四类中至少三类。
+
+    只用于注册、改密、重置这类「新设密码」路径；存量弱密码账号仍可正常登录，
+    不批量失效，避免把老用户锁在门外。
+    """
+    if not isinstance(password, str) or not (8 <= len(password) <= 128):
+        raise AccountError("WEAK_PASSWORD", f"{label}须为 8-128 位")
+    kinds = sum(bool(re.search(pat, password))
+                for pat in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]"))
+    if kinds < 3:
+        raise AccountError("WEAK_PASSWORD", f"{label}须至少包含大写字母、小写字母、数字、符号中的 3 类")
+
+
 def validate_new_account(identifier: str, password: str) -> tuple[str, bool]:
     """返回 (规范化标识, 是否邮箱)。用户名 3-32 位字母数字下划线，或合法邮箱。"""
     norm = _normalize(identifier)
     if not norm:
         raise AccountError("BAD_IDENTIFIER", "请输入用户名或邮箱")
+    # 必须放在邮箱分支之前：邮箱路径原本提前 return，会绕过密码校验（含原来的长度校验）
+    check_password_strength(password)
     if _is_email(norm):
         if len(norm) > 120:
             raise AccountError("BAD_IDENTIFIER", "邮箱过长")
         return norm, True
     if not _USERNAME_RE.match(norm):
         raise AccountError("BAD_IDENTIFIER", "用户名须为 3-32 位字母、数字或下划线")
-    if not (8 <= len(password) <= 128):
-        raise AccountError("WEAK_PASSWORD", "密码须为 8-128 位", 400)
     return norm, False
 
 
@@ -247,8 +261,6 @@ def register(identifier: str, password: str, name: str = "") -> dict[str, Any]:
     if not secure_config.cfg.flag("AUTH_LOCAL_ACCOUNTS", True):
         raise AccountError("LOCAL_ACCOUNTS_DISABLED", "本地账号注册已关闭", 403)
     norm, is_email = validate_new_account(identifier, password)
-    if not (8 <= len(password) <= 128):
-        raise AccountError("WEAK_PASSWORD", "密码须为 8-128 位")
     slot = _slot(norm)
     with _LOCK:
         data = _read()
@@ -288,9 +300,8 @@ def login(identifier: str, password: str) -> dict[str, Any]:
 
 
 def change_password(sub: str, old_password: str, new_password: str) -> dict[str, Any]:
-    """改密：须提供正确的当前密码。新密码 8-128 位。"""
-    if not (8 <= len(new_password) <= 128):
-        raise AccountError("WEAK_PASSWORD", "新密码须为 8-128 位")
+    """改密：须提供正确的当前密码。新密码走统一强度闸门。"""
+    check_password_strength(new_password, "新密码")
     with _LOCK:
         data = _read()
         target_slot = None

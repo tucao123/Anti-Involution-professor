@@ -33,14 +33,14 @@
    不替代法务书面结论 / 站点许可 / 商务合同、**不改变任何回执 decision 或闸门状态**。
 11. Phase 2 新增组件全部「可选依赖 + 本地降级」：Qdrant / BGE / LangGraph /
     PostgreSQL / Redis / Neo4j / Celery / Next.js 任一缺失，视图仍可运行。
-12. JTBD v2.0 决策工作台（jtbd.py + workbench.html）为唯一前端页面
+12. JTBD v2.0 功能页面（jtbd.py + workbench.html）为唯一前端页面
     （`/workbench.html`，根路径 `/` 与 `/index.html` 也指向它）：洞察对齐 → 定向学习 →
     模拟面试 → 投递看板。C 级用户文本只在本次请求内存里处理，零落盘、零外发、不进 RAG / 向量库；
     硬条件单独阻断、无百分比总分、「没提供」一律标未知。看板 / 材料库存浏览器 localStorage。
     旧版 8 视图单页已删除；只有一个前端页面与一套后端 API，不重复实现业务逻辑。
 13. 登录与分角色鉴权：个人账号密码（local_accounts.py 注册/登录/改密，恒 personal）、
     微信扫码与 GitHub 授权快捷登录（auth.py 真实 OAuth / 演示降级）、管理员独立密码入口。
-    页面级强制登录（AUTH_REQUIRE_LOGIN）：未登录访问工作台/首页 302 到 /login.html?next=，登录完才能操作。
+    页面级强制登录（AUTH_REQUIRE_LOGIN）：未登录访问功能页面/首页 302 到 /login.html?next=，登录完才能操作。
     /login.html 为 Tab 式登录/注册/改密/管理员页；会话令牌存 httpOnly cookie；
     写端点角色映射集中在 _ROLE_FOR_WRITE，由中间件统一鉴权（off / optional / required）。
     第三方凭据缺失时明确降级并全程标注「演示 / 非真实登录」，绝不伪装。
@@ -90,7 +90,7 @@ import embedding        # BGE / DashScope / hash 统一 embedding 适配层
 
 import job_info         # 仅岗位信息粗粒度抽取（不提个人信息 / 不做用户画像）
 
-import jtbd             # JTBD v2.0 决策工作台（本地规则 / 三态对照 / 行动分流）
+import jtbd             # JTBD v2.0 功能页面（本地规则 / 三态对照 / 行动分流）
 
 import knowledge_ingest # 管理员知识库入库（文本 / 截图 OCR 文本 → 脱敏 → 岗位信息 → Qdrant）
 

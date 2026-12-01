@@ -213,8 +213,10 @@ def confirm_reset(token: str, new_password: str) -> dict[str, Any]:
     """用一次性令牌设置新密码。令牌校验通过后立即删除，且撤销该账号其他令牌。"""
     if not isinstance(token, str) or len(token) < 20:
         raise ResetError("INVALID_TOKEN", "重置链接无效", 400)
-    if not (8 <= len(new_password) <= 128):
-        raise ResetError("WEAK_PASSWORD", "新密码须为 8-128 位", 400)
+    try:
+        local_accounts.check_password_strength(new_password, "新密码")
+    except local_accounts.AccountError as exc:
+        raise ResetError("WEAK_PASSWORD", exc.message, 400) from exc
     th = _token_hash(token)
     with _LOCK:
         data = _prune(_load_all())

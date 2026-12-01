@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="职引者 ZHIYIN · 决策工作台。给急着面试却不知道投哪儿的应届生，一份能照着做决定的证据清单。">
-<title>职引者 ZHIYIN · 决策工作台</title>
+<meta name="description" content="职引者 ZHIYIN · 功能页面。给急着面试却不知道投哪儿的应届生，一份能照着做决定的证据清单。">
+<title>职引者 ZHIYIN · 功能页面</title>
 <link rel="icon" href="data:,">
 <script>
 /* 诊断探针：仅 ?diag=1 时显示。用最保守 ES5 语法，独立于主脚本，
@@ -417,6 +417,19 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
   .coach-fab{right:16px;bottom:84px}
   .coach-drawer{right:8px;bottom:84px;width:calc(100vw - 16px);height:min(70vh,560px)}
 }
+/* ---------- 未配置线上大模型提示（登录后每会话一次） ---------- */
+.llm-tip-mask{position:fixed;inset:0;z-index:950;display:none;align-items:center;justify-content:center;
+  padding:24px;background:rgba(10,10,10,.8)}
+.llm-tip-mask.on{display:flex}
+.llm-tip{background:var(--void);color:#f5f5f1;border:1px solid var(--acid);max-width:540px;width:100%;
+  padding:clamp(24px,4vw,40px)}
+.llm-tip .meta{font-size:11px;font-weight:900;letter-spacing:.18em;color:var(--acid);
+  text-transform:uppercase;margin-bottom:18px}
+.llm-tip h3{font-size:20px;font-weight:900;line-height:1.4;margin-bottom:14px}
+.llm-tip p{font-size:13px;line-height:1.9;color:#c9c9c3;margin-bottom:12px}
+.llm-tip .note{font-size:12px;color:#8d8d88;line-height:1.8;border-top:1px solid #2a2a2a;
+  padding-top:14px;margin-top:18px}
+.llm-tip .acts{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
 </style>
 </head>
 <body data-view="resume">
@@ -855,10 +868,23 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
 </aside>
 <button class="coach-fab" id="coachFab" aria-label="打开 AI 辅导侧栏"><i>✳</i>AI 辅导</button>
 <div class="toast" id="toast"></div>
+<div class="llm-tip-mask" id="llmTipMask" role="dialog" aria-modal="true" aria-labelledby="llmTipTitle">
+  <div class="llm-tip">
+    <div class="meta">线上专家尚未启用</div>
+    <h3 id="llmTipTitle">配置线上大模型，解锁完整专家解读</h3>
+    <p>当前服务端与你的账号都没有配置线上大模型 API。洞察解读、学习方向、面试出题与反馈这些「专家」能力会走本地规则兜底——能用，但不会有针对你岗位定制的解读与补学动作。</p>
+    <p>简历解析、检索证据、DOCX 导出等本地能力不受影响。你可以在个人中心填入自己的 API key（密钥加密存储，页面不回显），即刻解锁完整专家能力。</p>
+    <div class="note">本提示每个登录会话只显示一次。暂时不想配置可直接关闭，不影响使用。</div>
+    <div class="acts">
+      <button class="btn btn-ink geo" id="llmTipConfig">去个人中心配置 ↗</button>
+      <button class="btn btn-ghost geo" id="llmTipClose">暂时不用</button>
+    </div>
+  </div>
+</div>
 
 <script>
 /* ============================================================
-   工作台逻辑（主流程 3 步 + 常驻 AI 辅导侧栏 + 个人中心用户须知 + 管理员知识库）
+   功能页面逻辑（主流程 3 步 + 常驻 AI 辅导侧栏 + 个人中心用户须知 + 管理员知识库）
    CSS / HOMETRY 视觉系统保持不变
    - 用户文本只在本机 / 本次请求处理；看板 / 材料 / 学习进度只存 localStorage
    - 口径统一为国内样本；洞察数值只来自样本，不预测薪资 / 不下岗位判决
@@ -955,23 +981,38 @@ function ragNotice(e,scope){
     ? scope+'：未登录，岗位素材检索未启用；登录后可启用'
     : scope+'：素材检索失败，本次按无素材继续';
 }
+// 真正渲染某个视图（不含动画、不写 hash）；点击与浏览器前进/后退共用
+function applyView(id){
+  if(!(ORDER.includes(id)||EXTRA.includes(id))||id===view)return;
+  $('#view-'+view).classList.remove('on');$('#view-'+id).classList.add('on');
+  view=id;document.body.dataset.view=id;TOPO.setView(id);
+  $('#stageName').textContent=NAME[id];$('#hint').innerHTML=HINT[id];
+  $$('.step').forEach(s=>{const g=s.dataset.go;s.classList.toggle('on',g===id);
+    s.classList.toggle('done',ORDER.indexOf(g)<ORDER.indexOf(id)&&ORDER.indexOf(id)>=0);});
+  if(id==='admin')renderAdmin();
+  if(id==='resume'){loadPolishTemplates();loadResumeModelStatus()}
+  if(id==='profile'){renderProfile();renderPrivacy()}
+  if(id==='board')drawBoard();if(id==='insight')drawMat();
+}
 function go(id){
   if(animating||!(ORDER.includes(id)||EXTRA.includes(id))||id===view)return;
-  const apply=()=>{$('#view-'+view).classList.remove('on');$('#view-'+id).classList.add('on');
-    view=id;document.body.dataset.view=id;TOPO.setView(id);
-    $('#stageName').textContent=NAME[id];$('#hint').innerHTML=HINT[id];
-    $$('.step').forEach(s=>{const g=s.dataset.go;s.classList.toggle('on',g===id);
-      s.classList.toggle('done',ORDER.indexOf(g)<ORDER.indexOf(id)&&ORDER.indexOf(id)>=0);});
-    if(id==='admin')renderAdmin();
-    if(id==='resume'){loadPolishTemplates();loadResumeModelStatus()}
-    if(id==='profile'){renderProfile();renderPrivacy()}
-    if(id==='board')drawBoard();if(id==='insight')drawMat();
-    location.hash=id;}
+  const expected=location.hash.slice(1)||view;  // 记下点击时的 hash，期间若被前进/后退改写则放弃本次动画渲染
   if(!$('#overlay').classList.contains('on')){animating=true;$('#overlay').classList.add('on');}
   const finish=()=>{$('#overlay').classList.remove('on');setTimeout(()=>animating=false,500)};
-  setTimeout(()=>{try{apply()}catch(err){console.error('[go] render failed:',err);toast('页面渲染出错，已恢复')}
+  setTimeout(()=>{
+    const now=location.hash.slice(1);
+    if(now!==expected&&now!==id)return;  // 用户在动画中导航过，交给 hashchange 处理
+    try{applyView(id);if(location.hash.slice(1)!==id)location.hash=id}
+    catch(err){console.error('[go] render failed:',err);toast('页面渲染出错，已恢复')}
     setTimeout(finish,90)},450);
 }
+// 浏览器前进/后退：hash 是视图的唯一来源，直接渲染（跳过切换动画，避免被 animating 吞掉）
+window.addEventListener('hashchange',()=>{
+  const id=location.hash.slice(1);
+  if(!(ORDER.includes(id)||EXTRA.includes(id))||id===view)return;
+  animating=false;$('#overlay').classList.remove('on');
+  try{applyView(id)}catch(err){console.error('[hashchange] render failed:',err);toast('页面渲染出错，已恢复')}
+});
 document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)go(g.dataset.go)});
 $('#prevBtn').onclick=()=>go(ORDER[Math.max(0,ORDER.indexOf(view)-1)]);
 $('#nextBtn').onclick=()=>go(ORDER[Math.min(ORDER.length-1,ORDER.indexOf(view)+1)]);
@@ -2041,9 +2082,32 @@ async function loadSession(){
       return;
     }
     renderAccount();
+    maybePromptLlmKey();
   }
   catch(e){SESSION={logged_in:false};renderAccount()}
 }
+/* 登录后提示配置线上大模型：仅当服务端与个人都没有 key 时弹，每登录会话一次。
+   判定用 /api/llm/status 的 gate.can_call_chat（服务端）与 /api/me/llm 的 configured（个人），
+   任一可用就不打扰；sessionStorage 保证同一标签页刷新不重复弹。 */
+async function maybePromptLlmKey(){
+  if(!SESSION.logged_in)return;
+  try{if(sessionStorage.getItem('zhiyin.llmKeyPrompted')==='1')return}catch(e){}
+  let serverReady=false, userReady=false;
+  try{const s=await getJson('/api/llm/status');serverReady=!!(s.gate&&s.gate.can_call_chat)}
+  catch(e){}
+  if(serverReady)return;
+  try{const u=await getJson('/api/me/llm');userReady=!!u.configured}
+  catch(e){}
+  if(userReady)return;
+  try{sessionStorage.setItem('zhiyin.llmKeyPrompted','1')}catch(e){}
+  const m=$('#llmTipMask');if(m)m.classList.add('on');
+}
+function closeLlmTip(){const m=$('#llmTipMask');if(m)m.classList.remove('on')}
+$('#llmTipClose')&&($('#llmTipClose').onclick=closeLlmTip);
+$('#llmTipMask')&&($('#llmTipMask').onclick=e=>{if(e.target===$('#llmTipMask'))closeLlmTip()});
+$('#llmTipConfig')&&($('#llmTipConfig').onclick=()=>{closeLlmTip();go('profile');
+  setTimeout(()=>{const el=$('#pfLlmKey');if(el&&el.focus)el.focus()},600)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeLlmTip()});
 function renderAccount(){
   const a=$('#acctAvatar'),w=$('#acctWho');
   if(SESSION.logged_in){
@@ -2374,7 +2438,7 @@ const TOPO=(function(){
   const ctx=cv.getContext('2d');
   const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CFG={
-    resume:   {mode:'rings',  gap:38,amp:1.0,alpha:.26},
+    resume:   {mode:'sheet',  gap:38,amp:1.0,alpha:.26},
     insight:  {mode:'iso',    gap:42,amp:1.0,alpha:.30},
     learning: {mode:'rings',  gap:34,amp:1.0,alpha:.28},
     interview:{mode:'flow',   gap:32,amp:1.3,alpha:.30},
@@ -2432,6 +2496,41 @@ const TOPO=(function(){
       [[-r,-r],[r,-r],[r,r],[-r,r]].forEach(p=>{ctx.beginPath();ctx.arc(p[0],p[1],2.1,0,7);ctx.fill()});
       ctx.restore();
     }}
+  /* 简历润色专属：一页正在排版的文档——左侧装订线、分段文本行、行尾锚点。
+     确定性伪随机决定行宽，随时间轻微呼吸，像逐行落字；与其他视图的几何图案均不同。 */
+  function sheet(c){
+    const g=c.gap, padX=Math.max(52,W*.16), right=W*.80;
+    ctx.lineWidth=1;
+    /* 左侧装订线与页眉刻度 */
+    ctx.strokeStyle=rgba(color,c.alpha*.55);
+    ctx.beginPath();ctx.moveTo(padX-22,0);ctx.lineTo(padX-22,H);ctx.stroke();
+    for(let k=0;k<3;k++){
+      ctx.fillStyle=rgba(color2,.55);
+      ctx.fillRect(padX-26,k*g*.7+18,9,1.5);
+    }
+    const rows=Math.ceil(H/g)+1;
+    for(let j=0;j<rows;j++){
+      const y=j*g+(g*.4);
+      /* 段落节奏：每 4 行留一行空白，段首行缩进并加粗 */
+      const para=Math.floor(j/5), inPara=j%5;
+      if(inPara===4)continue;
+      const indent=inPara===0?18:0, x0=padX+indent;
+      const seed=Math.abs(Math.sin((j+1)*12.9898+para*7.7)*43758.5453)%1;
+      const w=(right-x0)*(.42+.55*seed)*(1+.04*Math.sin(t*.9+j*.5));
+      if(w<12)continue;
+      const near=Math.abs(y-mouse.y*H)<g;
+      ctx.strokeStyle=rgba(color,inPara===0?(near?c.alpha*1.5:c.alpha):(near?c.alpha*.9:c.alpha*.55));
+      ctx.lineWidth=inPara===0?1.6:1;
+      ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(x0+w,y);ctx.stroke();
+      /* 段首项目方块 + 行尾锚点 */
+      if(inPara===0){ctx.fillStyle=rgba(color2,.8);ctx.fillRect(x0-13,y-2.5,5,5)}
+      ctx.fillStyle=rgba(color2,inPara===0?.85:.5);
+      ctx.beginPath();ctx.arc(x0+w,y,inPara===0?2.4:1.7,0,7);ctx.fill();
+    }
+    /* 右侧对齐参考虚线 */
+    ctx.setLineDash([2,7]);ctx.strokeStyle=rgba(color,c.alpha*.32);
+    ctx.beginPath();ctx.moveTo(right,0);ctx.lineTo(right,H);ctx.stroke();ctx.setLineDash([]);
+  }
   function flow(c){const rows=Math.ceil(H/c.gap)+2;ctx.lineWidth=1;
     for(let j=-1;j<=rows;j++){
       ctx.beginPath();
@@ -2484,7 +2583,7 @@ const TOPO=(function(){
     g.addColorStop(0,rgba(color,0));g.addColorStop(.5,rgba(color,.16));g.addColorStop(1,rgba(color,0));
     ctx.fillStyle=g;ctx.fillRect(0,sy-40,W,80);
     ctx.strokeStyle=rgba(color2,.6);ctx.beginPath();ctx.moveTo(0,sy);ctx.lineTo(W,sy);ctx.stroke();}
-  const DRAW={iso,rings,flow,dots,diamond,orbit,scan};
+  const DRAW={iso,rings,sheet,flow,dots,diamond,orbit,scan};
   function draw(){
     ctx.clearRect(0,0,W,H);
     const g=ctx.createRadialGradient(W*.7,H*.28,0,W*.7,H*.28,Math.max(W,H)*.72);

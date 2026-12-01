@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""路由域：JTBD 决策工作台（拆分自 server.py，行为保持一致）。"""
+"""路由域：JTBD 功能页面（拆分自 server.py，行为保持一致）。"""
 from __future__ import annotations
 
 from fastapi import APIRouter

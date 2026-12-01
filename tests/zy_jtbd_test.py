@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""JTBD v2.0 决策工作台单元测试：三态 / 硬条件 / 行动分流 / 可反驳 / 不编造。"""
+"""JTBD v2.0 功能页面单元测试：三态 / 硬条件 / 行动分流 / 可反驳 / 不编造。"""
 import sys
 from pathlib import Path
 
@@ -23,7 +23,7 @@ def check(cond, label):
 JD = ("岗位职责：负责数据分析与数据可视化。任职要求：本科及以上学历，"
       "熟悉 Python 和 SQL，有数据分析项目经验，具备良好的沟通汇报能力。")
 
-print("=== JTBD 决策工作台单元测试 ===")
+print("=== JTBD 功能页面单元测试 ===")
 
 # 政策与边界
 s = jtbd.status()

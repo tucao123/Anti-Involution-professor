@@ -131,7 +131,7 @@ check("RESUME_UPLOAD_MAX_BODY" in srv, "上传端点有独立体积上限")
 check("job_info" in srv or "job_info" in (ROOT / "resume_parse.py").read_text(encoding="utf-8"),
       "文件解析只走岗位信息抽取")
 check("data-view" in html and "logoFloat" in html, "每视图动态拓扑主题 + 保留等距 logo")
-check("不预测薪资" in html and "不承诺录用" in html, "边界声明如实保留在工作台")
+check("不预测薪资" in html and "不承诺录用" in html, "边界声明如实保留在功能页面")
 
 print("=== 6. 专家 agent RAG 接线（岗位专家 / 面试专家双索引） ===")
 import hybrid as HB
@@ -169,7 +169,7 @@ check("coach" in common_src.split("class LLMRequest", 1)[1].split("class", 1)[0]
 wb = (ROOT / "workbench.html").read_text(encoding="utf-8", errors="ignore")
 mirror = (ROOT / "web" / "public" / "workbench.html").read_text(encoding="utf-8", errors="ignore")
 for token in ("agent:'coach'", "agent:'interview'", "job_materials", "talk_materials", "task:'coach'"):
-    check(token in wb, "工作台前端含 %s" % token)
+    check(token in wb, "功能页面前端含 %s" % token)
 check(wb == mirror, "两份前端完全一致（含专家 RAG 接线）")
 
 print("\n=== Phase 3 单元回归：PASS %d  FAIL %d ===" % (PASS, FAIL))

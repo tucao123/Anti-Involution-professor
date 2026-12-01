@@ -54,10 +54,10 @@ try:
               "providers 列出全部登录方式")
         check(pv["page_login_required"] is True, "页面强制登录默认开启")
 
-        # 2. 页面强制登录：未登录访问工作台 302 到登录页并带回跳
+        # 2. 页面强制登录：未登录访问功能页面 302 到登录页并带回跳
         r = client.get("/workbench.html", follow_redirects=False)
         check(r.status_code == 302 and "/login.html?next=" in r.headers.get("location", ""),
-              "未登录访问工作台 302 到登录页")
+              "未登录访问功能页面 302 到登录页")
         check(client.get("/login.html", follow_redirects=False).status_code == 200, "登录页放行")
         # API 不被页面保护影响
         check(client.get("/api/auth/status").status_code == 200, "API 不受页面强制登录影响")
@@ -69,9 +69,9 @@ try:
         sess = client.get("/api/auth/session").json()
         check(sess["logged_in"] and sess["has_local_password"] and sess["provider"] == "local",
               "会话显示本地账号 / 有密码")
-        # 登录后访问工作台放行
+        # 登录后访问功能页面放行
         check(client.get("/workbench.html", follow_redirects=False).status_code == 200,
-              "登录后访问工作台放行")
+              "登录后访问功能页面放行")
 
         # 4. 登出 → 改密端点需登录
         client.post("/api/auth/logout", json={})

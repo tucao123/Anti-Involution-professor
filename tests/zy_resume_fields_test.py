@@ -153,7 +153,7 @@ check("RP.versions.slice(-RP_MAX_VERSIONS)" in html and "versionBase" in html,
       "本地持久化只写最近 3 版且回退编号连续")
 check("版本快照（最近 '+RP_MAX_VERSIONS+' 版）" in html, "快照上限在界面明示")
 mirror = (ROOT / "web" / "public" / "workbench.html").read_text(encoding="utf-8", errors="ignore")
-check(mirror == html, "两份工作台页面保持同步")
+check(mirror == html, "两份功能页面页面保持同步")
 
 print("\n=== 简历字段回归：PASS %d  FAIL %d ===" % (ok, bad))
 sys.exit(0 if bad == 0 else 1)

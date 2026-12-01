@@ -94,7 +94,7 @@ DEFAULTS: dict[str, str] = {
     "AUTH_SESSION_TTL": "86400",
     "AUTH_DEMO_ENABLED": "false",  # 正式部署关闭一切演示身份；仅本地回归需要时显式开启
     "WX_MINI_DEMO_ENABLED": "false", # 小程序演示登录：未配置 MINIPROGRAM_APPID/SECRET 时显式开启，签发 demo 身份
-    "AUTH_REQUIRE_LOGIN": "true",  # 页面级强制登录：未登录访问工作台自动跳转登录页
+    "AUTH_REQUIRE_LOGIN": "true",  # 页面级强制登录：未登录访问功能页面自动跳转登录页
     "AUTH_LOCAL_ACCOUNTS": "true", # 本地账号注册/登录/改密（用户名或邮箱 + 密码）
     # 会话 cookie 传输属性：本地 http 保持 secure=false；正式 https 部署须置 true。
     "AUTH_COOKIE_SECURE": "false",

@@ -2,12 +2,12 @@
 
 给「急着面试却不知道投哪儿」的应届生，一份能照着做决定的证据清单。
 
-主入口是**决策工作台**（`http://127.0.0.1:8848/workbench.html`）：左侧四步主流程
+主入口是**功能页面**（`http://127.0.0.1:8848/workbench.html`）：左侧四步主流程
 （简历润色 → 洞察对齐 → 定向学习 → 模拟面试），右下角常驻 **AI 辅导**侧栏随时对话。
 系统只给证据、方向和可执行动作，不预测薪资、不下岗位判决、不编造经历。
 
 - 后端：FastAPI BFF（`server.py` + `routers/`），单进程即可运行。
-- 前端：`workbench.html`（工作台）+ `login.html`（登录），无构建步骤。
+- 前端：`workbench.html`（功能页面）+ `login.html`（登录），无构建步骤。
 - 解析：本机 Qwen3-VL 视觉模型，简历图片 / PDF / DOCX 不出机。
 - 智能：专家 Agent（LangGraph）+ RAG 混合检索，用户自带 LLM 或服务端可选 LLM。
 - 数据：账号存本地加密文件或 PostgreSQL；向量库 Qdrant Cloud，缺服务时本地降级。
@@ -34,7 +34,7 @@ python -m pip install -r requirements.txt
 python server.py
 ```
 
-访问 `http://127.0.0.1:8848/`（根路径与 `/workbench.html` 都指向工作台），未登录会跳登录页。
+访问 `http://127.0.0.1:8848/`（根路径与 `/workbench.html` 都指向功能页面），未登录会跳登录页。
 
 常用参数：`python server.py --port 8849` 改端口；容器内用 `--host 0.0.0.0 --port 8848`。
 重启电脑后本机模型不会自启，需重新启动终端 1 或双击 `start.bat`，否则简历解析报 `UNREACHABLE`。
@@ -82,7 +82,7 @@ sudo docker compose --profile vlm-tunnel up -d --build api vlm-relay
 
 ## 2. 功能实现
 
-### 2.1 决策工作台（四步主流程）
+### 2.1 功能页面（四步主流程）
 
 | 步骤 | 前端 | 后端 | 关键约束 |
 |---|---|---|---|
@@ -196,7 +196,7 @@ local_vlm.py            本机 Qwen3-VL 解析与润色
 llm.py / user_llm.py    用户自带 LLM + 云端专家 prompt / 结构化输出 / 外发闸门
 resume_llm.py / resume_templates.py / docx_template.py / phrase_cards.py / layout_plan.py   简历润色与导出
 embedding.py / vector_store.py / hybrid.py / knowledge_ingest.py   向量化、检索、知识入库
-jtbd.py / market.py / user_jd.py / job_info.py     决策工作台、市场口径、用户 JD
+jtbd.py / market.py / user_jd.py / job_info.py     功能页面、市场口径、用户 JD
 outbound_guard.py / approval_gate.py / privacy.py / usage_policy.py   合规闸门与隐私
 stores/                 PostgreSQL / Redis / Neo4j 适配器与 DDL
 workbench.html / login.html / demo-config.js      前端页面

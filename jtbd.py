@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""职引者 ZHIYIN · JTBD v2.0 决策工作台（本地确定性规则层）
+"""职引者 ZHIYIN · JTBD v2.0 功能页面（本地确定性规则层）
 
 只服务 JTBD v2.0 的最短决策链：方向 → 核对 → 行动 → 演练 → 看板。
 边界（与 JTBD §6、项目合规口径一致）：
@@ -500,7 +500,7 @@ def review_answer(question: dict[str, Any], answer: str) -> dict[str, Any]:
 def status() -> dict[str, Any]:
     return {
         "ok": True, "policy_id": POLICY_ID,
-        "scope": "JTBD v2.0 决策工作台：方向 → 核对 → 行动 → 演练 → 看板",
+        "scope": "JTBD v2.0 功能页面：方向 → 核对 → 行动 → 演练 → 看板",
         "endpoints": ["/api/jtbd/compare", "/api/jtbd/evidence", "/api/jtbd/diagnose",
                       "/api/jtbd/actions", "/api/jtbd/drill", "/api/jtbd/review"],
         "states": list(STATES), "state_zh": STATE_ZH,

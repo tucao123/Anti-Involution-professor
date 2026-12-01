@@ -4,10 +4,10 @@
 
 ## 为什么要这样设计
 
-`workbench.html` 是唯一前端页面（决策工作台，含动态拓扑背景与等距 logo）。
+`workbench.html` 是唯一前端页面（功能页面，含动态拓扑背景与等距 logo）。
 把它整体重写成 React 会引入大面积回归风险，因此：
 
-- 工作台与登录页由 `npm run sync-legacy` 复制到 `public/`，零改动托管；
+- 功能页面与登录页由 `npm run sync-legacy` 复制到 `public/`，零改动托管；
 - 旧版 8 视图单页 `index.html` 与 `public/legacy/` 已删除，不再同步；
 - `next.config.mjs` 把 `/api/*`、`/metrics` 代理到 FastAPI；
 - Next.js 首页只做组件状态观测，不复制业务逻辑。
@@ -53,7 +53,7 @@ Docker / Linux 直接使用标准 `npm run build`，无需该 shim。
 | `/` | 组件控制台（服务端拉取各 `/api/*` 状态，BFF 不可达时优雅降级） |
 | `/health` | 逐端点连通性探测 |
 | `/api/health` | Next 侧部署探针，返回 web 与 BFF 可达性 |
-| `/workbench.html` | 唯一完整应用（决策工作台） |
+| `/workbench.html` | 唯一完整应用（功能页面） |
 | `/api/*` → BFF | 供控制台与客户端使用 |
 | `/metrics` → BFF | Prometheus 文本指标 |
 

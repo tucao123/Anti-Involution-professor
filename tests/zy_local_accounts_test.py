@@ -74,6 +74,29 @@ for bad, code in [("ab", "BAD_IDENTIFIER"), ("goodname", "WEAK_PASSWORD")]:
     except la.AccountError as e:
         check(e.code == code, "非法注册被拒: " + bad)
 
+# 4b. 密码强度：四类字符至少三类（纯数字 / 纯字母 / 两类组合均被拒）
+for i, weak in enumerate(["12345678", "abcdefgh", "password123", "AAAAAAAA1", "abc!@#$%^"]):
+    try:
+        la.register("weakpw%d" % i, weak)
+        check(False, "弱密码被拒: " + weak)
+    except la.AccountError as e:
+        check(e.code == "WEAK_PASSWORD", "弱密码被拒: " + weak)
+mix = la.register("mixed2026", "Abcdefg1")  # 小写+大写+数字，正好三类
+check(mix["sub"].startswith("acct:"), "三类混合密码可注册")
+# 邮箱注册走独立分支，同样必须过强度闸门（原实现在此分支提前 return，绕过校验）
+try:
+    la.register("weakmail@example.com", "12345678")
+    check(False, "邮箱注册弱密码被拒")
+except la.AccountError as e:
+    check(e.code == "WEAK_PASSWORD", "邮箱注册弱密码被拒")
+mailmix = la.register("mailmix@example.com", "Abcdefg1")
+check(mailmix["sub"].startswith("acct:"), "邮箱注册强密码可通过")
+try:
+    la.change_password(r["sub"], "StrongPass123", "12345678")
+    check(False, "改密同样拒绝弱密码")
+except la.AccountError as e:
+    check(e.code == "WEAK_PASSWORD", "改密同样拒绝弱密码")
+
 # 5. 改密：旧密码错误 / 正确
 try:
     la.change_password(r["sub"], "wrongold", "NewPass1234")

@@ -38,7 +38,7 @@
 | 编排 | LangGraph | 同语义标准库状态图 | `/api/graph/status` |
 | 异步任务 | Celery + Redis | eager 同步执行 | `/api/tasks/status` |
 | 语言模型 | qwen | 规则引擎 | `/api/llm/status` |
-| 前端 | 决策工作台 `workbench.html` | 直接访问 `workbench.html` | 两者共用同一 BFF |
+| 前端 | 功能页面 `workbench.html` | 直接访问 `workbench.html` | 两者共用同一 BFF |
 
 **任一外部依赖缺失都不得让既有 7 个视图失效**；降级必须在状态接口与
 `zhiyin_component_up` 指标中标注，不把降级实现冒充为已连接的真服务。

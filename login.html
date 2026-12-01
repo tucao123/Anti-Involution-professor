@@ -24,16 +24,35 @@ button{cursor:pointer}
 ::selection{background:var(--acid);color:var(--acid-ink)}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 
-.wrap{width:100%;max-width:1040px}
+/* 动态背景：项目名横向跑马灯，相邻行反向，中间行反色 */
+.mq-bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:space-between;padding:clamp(6px,1.4vh,16px) 0;opacity:.62}
+.mq-row{width:100%;display:flex;align-items:center;overflow:hidden}
+.mq-track{display:flex;flex:none;white-space:nowrap;will-change:transform;
+  font-weight:900;font-size:clamp(30px,4.4vw,64px);letter-spacing:-.065em;line-height:1.32}
+.mq-track span{padding-right:.26em}
+.mq-ghost .mq-track{color:rgba(17,17,17,.07)}
+.mq-ghost.deep .mq-track{color:rgba(17,17,17,.15)}
+.mq-invert{background:var(--void)}
+.mq-invert .mq-track{color:var(--acid)}
+.mq-acid{background:rgba(228,255,0,.38)}
+.mq-acid .mq-track{color:var(--void)}
+.mq-left .mq-track{animation:mqLeft 38s linear infinite}
+.mq-right .mq-track{animation:mqRight 46s linear infinite}
+@keyframes mqLeft{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes mqRight{from{transform:translateX(-50%)}to{transform:translateX(0)}}
+@media(prefers-reduced-motion:reduce){.mq-track{animation:none!important}}
+
+.wrap{position:relative;z-index:1;width:100%;max-width:1040px}
 .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:26px}
 .brand{display:flex;align-items:center;gap:12px}
 .brand-mark{width:26px;height:26px;position:relative;flex-shrink:0}
 .brand-mark::before,.brand-mark::after{content:'';position:absolute;background:var(--acid)}
 .brand-mark::before{width:26px;height:6px;top:10px;transform:rotate(-45deg)}
 .brand-mark::after{width:11px;height:11px;top:7px;left:7px;transform:rotate(45deg);background:var(--void);border:2px solid var(--acid)}
-.brand-name{font-weight:900;font-size:16px;letter-spacing:-.04em;line-height:1}
+.brand-name{font-weight:900;font-size:19px;letter-spacing:-.045em;line-height:1}
 .brand-name em{display:block;font-style:normal;font-size:8px;font-weight:800;letter-spacing:.24em;color:#7a7a74;margin-top:5px}
-.back{font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--gray);text-decoration:none;border-bottom:1px solid var(--line);padding-bottom:3px}
+.back{font-size:13px;font-weight:900;letter-spacing:.06em;color:var(--ink);text-decoration:none;border-bottom:2px solid var(--ink);padding-bottom:3px}
 .back:hover{color:var(--ink);border-color:var(--ink)}
 
 .grid{display:grid;grid-template-columns:.85fr 1.15fr;border:1px solid var(--ink);background:#fff;min-height:620px}
@@ -46,10 +65,6 @@ button{cursor:pointer}
 .aside h1{font-size:clamp(38px,4vw,58px);font-weight:900;line-height:1.03;letter-spacing:-.06em;margin-bottom:18px}
 .aside h1 .acid{color:var(--acid)}
 .aside .lede{font-size:13px;line-height:1.85;color:#b8b8b2;max-width:340px}
-.pts{margin-top:auto;display:flex;flex-direction:column;gap:14px;padding-top:34px}
-.pt{display:flex;gap:12px;align-items:flex-start;border-top:1px solid #2a2a2a;padding-top:14px}
-.pt b{font-size:11px;color:var(--acid);letter-spacing:.08em;min-width:22px}
-.pt span{font-size:12px;line-height:1.6;color:#d5d5cf}
 .aside .foot{margin-top:26px;font-size:10px;line-height:1.7;color:#777}
 
 /* 右：表单区 */
@@ -132,13 +147,24 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
 </style>
 </head>
 <body>
+<div class="mq-bg" aria-hidden="true">
+  <div class="mq-row mq-ghost mq-left"><div class="mq-track"><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span></div></div>
+  <div class="mq-row mq-invert mq-right"><div class="mq-track"><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span></div></div>
+  <div class="mq-row mq-ghost deep mq-left"><div class="mq-track"><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span></div></div>
+  <div class="mq-row mq-acid mq-right"><div class="mq-track"><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span></div></div>
+  <div class="mq-row mq-ghost mq-left"><div class="mq-track"><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span></div></div>
+  <div class="mq-row mq-invert mq-right"><div class="mq-track"><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span></div></div>
+  <div class="mq-row mq-ghost deep mq-left"><div class="mq-track"><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span></div></div>
+  <div class="mq-row mq-acid mq-right"><div class="mq-track"><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span></div></div>
+  <div class="mq-row mq-ghost mq-left"><div class="mq-track"><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span><span>职引者 ZHIYIN&nbsp;／&nbsp;</span></div></div>
+</div>
 <div class="wrap">
   <div class="top">
     <div class="brand">
       <div class="brand-mark"></div>
       <div class="brand-name">职引者 ZHIYIN</div>
     </div>
-    <a class="back" href="/workbench.html">← 返回工作台</a>
+    <a class="back" href="/workbench.html">← 返回功能页面</a>
   </div>
 
   <div class="grid">
@@ -146,9 +172,6 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
     <aside class="aside">
       <div class="eyebrow">职引者</div>
       <h1>登录 / 注册</h1>
-      <div class="pts">
-        <div class="pt"><b>01</b><span>看板 / 材料 / 进度只存本机；账号仅用于鉴权，不用于画像或商业行为。</span></div>
-      </div>
     </aside>
 
     <!-- 右：表单 -->
@@ -185,9 +208,9 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
         <form id="regForm" autocomplete="off">
           <div class="field"><label>用户名或邮箱</label><input type="text" id="regId" placeholder="用户名或邮箱" required></div>
           <div class="field"><label>昵称（选填）</label><input type="text" id="regName" placeholder="页面显示名称" maxlength="40"></div>
-          <div class="field"><label>密码</label><input type="password" id="regPw" placeholder="至少 8 位，建议含大小写字母与数字" required autocomplete="new-password">
+          <div class="field"><label>密码</label><input type="password" id="regPw" placeholder="8-128 位，四类字符至少三类" required autocomplete="new-password">
             <div class="pwbar"><i id="regPwBar"></i></div>
-            <div class="pwtip" id="regPwTip">至少 8 位；建议混合大小写字母与数字</div></div>
+            <div class="pwtip" id="regPwTip">8-128 位，且大写/小写/数字/符号至少含 3 类</div></div>
           <div class="field"><label>确认密码</label><input type="password" id="regPw2" placeholder="再输入一次" required autocomplete="new-password"></div>
           <button class="btn btn-ink geo" type="submit" id="regBtn">注册并登录 ↗</button>
           <div class="msg" id="regMsg"></div>
@@ -200,8 +223,10 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
         <h2>修改密码</h2>
         <form id="changeForm" autocomplete="off">
           <div class="field"><label>当前密码</label><input type="password" id="oldPw" placeholder="当前密码" required></div>
-          <div class="field"><label>新密码</label><input type="password" id="newPw" placeholder="至少 8 位" required></div>
-          <div class="field"><label>确认新密码</label><input type="password" id="newPw2" placeholder="再输入一次" required></div>
+          <div class="field"><label>新密码</label><input type="password" id="newPw" placeholder="8-128 位，四类字符至少三类" required autocomplete="new-password">
+            <div class="pwbar"><i id="newPwBar"></i></div>
+            <div class="pwtip" id="newPwTip">8-128 位，且大写/小写/数字/符号至少含 3 类</div></div>
+          <div class="field"><label>确认新密码</label><input type="password" id="newPw2" placeholder="再输入一次" required autocomplete="new-password"></div>
           <button class="btn btn-ghost geo" type="submit" id="changeBtn">确认修改 ↗</button>
           <div class="msg" id="changeMsg"></div>
         </form>
@@ -224,9 +249,9 @@ h2{font-size:clamp(24px,2.6vw,34px);font-weight:900;letter-spacing:-.05em;line-h
       <div class="pane" id="paneReset">
         <h2>设置新密码</h2>
         <form id="resetForm" autocomplete="off">
-          <div class="field"><label>新密码</label><input type="password" id="resetPw" placeholder="至少 8 位" required autocomplete="new-password">
+          <div class="field"><label>新密码</label><input type="password" id="resetPw" placeholder="8-128 位，四类字符至少三类" required autocomplete="new-password">
             <div class="pwbar"><i id="resetPwBar"></i></div>
-            <div class="pwtip" id="resetPwTip">至少 8 位；建议混合大小写字母与数字</div></div>
+            <div class="pwtip" id="resetPwTip">8-128 位，且大写/小写/数字/符号至少含 3 类</div></div>
           <div class="field"><label>确认新密码</label><input type="password" id="resetPw2" placeholder="再输入一次" required autocomplete="new-password"></div>
           <button class="btn btn-ink geo" type="submit" id="resetBtn">确认重置 ↗</button>
           <div class="msg" id="resetMsg"></div>
@@ -298,15 +323,24 @@ async function checkSession(){
   }catch(e){}
 })();
 
-// 密码强度提示
-function pwMeter(v,bar,tip){
-  let n=0;if(v.length>=8)n++;if(/[a-z]/.test(v)&&/[A-Z]/.test(v))n++;if(/\d/.test(v))n++;if(/[^A-Za-z0-9]/.test(v))n++;
-  const cls=n>=4?'strong':n>=3?'mid':n>=2?'mid':'weak';
-  bar.className=cls;
-  tip.textContent=v.length<8?'至少 8 位':(cls==='strong'?'强度：高':cls==='mid'?'强度：中':'强度：低，建议加长并混合大小写与数字');
+// 密码强度：与后端 local_accounts.check_password_strength 一致（8-128 位，四类至少三类）
+const PW_RULE='8-128 位，且大写字母 / 小写字母 / 数字 / 符号至少含 3 类';
+function pwKinds(v){let k=0;if(/[a-z]/.test(v))k++;if(/[A-Z]/.test(v))k++;if(/[0-9]/.test(v))k++;if(/[^A-Za-z0-9]/.test(v))k++;return k}
+function pwErr(v){
+  if(v.length<8||v.length>128)return '密码须为 8-128 位';
+  if(pwKinds(v)<3)return '密码须至少包含大写字母、小写字母、数字、符号中的 3 类';
+  return '';
 }
-$('#regPw')&&$('#regPw').addEventListener('input',e=>pwMeter(e.target.value,$('#regPwBar'),$('#regPwTip')));
-$('#resetPw')&&$('#resetPw').addEventListener('input',e=>pwMeter(e.target.value,$('#resetPwBar'),$('#resetPwTip')));
+function pwMeter(v,bar,tip){
+  const err=pwErr(v),k=pwKinds(v);
+  const cls=err?'weak':(k===4?'strong':'mid');
+  bar.className=cls;
+  tip.textContent=err||(cls==='strong'?'强度：高，符合规则':'强度：合格（'+k+'/4 类字符）');
+}
+['regPw','resetPw','newPw'].forEach(id=>{
+  const inp=$('#'+id);if(inp&&$('#'+id+'Bar')&&$('#'+id+'Tip'))
+    inp.addEventListener('input',e=>pwMeter(e.target.value,$('#'+id+'Bar'),$('#'+id+'Tip')));
+});
 
 // 账号密码登录
 $('#loginForm').onsubmit=async e=>{
@@ -323,6 +357,7 @@ $('#regForm').onsubmit=async e=>{
   const b=$('#regBtn'),m=$('#regMsg');m.className='msg';m.textContent='';
   const pw=$('#regPw').value,pw2=$('#regPw2').value;
   if(pw!==pw2){m.textContent='两次密码输入不一致';return}
+  const pe=pwErr(pw);if(pe){m.textContent=pe;return}
   b.disabled=true;b.textContent='注册中…';
   const r=await api('/api/auth/register',{identifier:$('#regId').value.trim(),password:pw,name:$('#regName').value.trim()});
   if(!r.ok){m.textContent='注册失败：'+(r.data.message||r.data.error||r.status);b.disabled=false;b.textContent='注册并登录 ↗';return}
@@ -347,6 +382,7 @@ $('#resetForm').onsubmit=async e=>{
   const b=$('#resetBtn'),m=$('#resetMsg');m.className='msg';m.textContent='';
   const pw=$('#resetPw').value,pw2=$('#resetPw2').value;
   if(pw!==pw2){m.textContent='两次密码输入不一致';return}
+  const pe=pwErr(pw);if(pe){m.textContent=pe;return}
   const token=new URLSearchParams(location.search).get('token')||'';
   if(!token){m.textContent='重置链接缺少令牌，请从邮件重新打开';return}
   b.disabled=true;b.textContent='提交中…';
@@ -363,6 +399,7 @@ $('#changeForm').onsubmit=async e=>{
   const b=$('#changeBtn'),m=$('#changeMsg');m.className='msg';m.textContent='';
   const nw=$('#newPw').value,nw2=$('#newPw2').value;
   if(nw!==nw2){m.textContent='两次新密码输入不一致';return}
+  const pe=pwErr(nw);if(pe){m.textContent=pe;return}
   b.disabled=true;b.textContent='提交中…';
   const r=await api('/api/auth/password/change',{old_password:$('#oldPw').value,new_password:nw});
   if(!r.ok){m.textContent='修改失败：'+(r.data.message||r.data.error||r.status);b.disabled=false;b.textContent='确认修改 ↗';return}
