@@ -11,17 +11,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install -r requirements.txt
+RUN pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
 
 ARG INSTALL_SERVICE_DEPS=1
 RUN if [ "$INSTALL_SERVICE_DEPS" = "1" ]; then \
-      pip install celery redis "psycopg[binary]" neo4j langgraph qdrant-client ; \
+      pip install -i https://pypi.tuna.tsinghua.edu.cn/simple celery redis "psycopg[binary]" neo4j langgraph qdrant-client python-multipart lxml ; \
     fi
 
 COPY *.py ./
 # 前端页面全部由 server.py 从 ROOT 读取：主入口 workbench、登录页、旧单页与演示配置缺一即 404/500
 COPY workbench.html login.html ./
 COPY stores ./stores
+COPY routers ./routers
+COPY agents ./agents
 COPY deploy ./deploy
 
 EXPOSE 8848
