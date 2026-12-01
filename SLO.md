@@ -24,7 +24,7 @@
 - Jobicy / RemoteOK 公开 API 不可用 → 前端切回内置演示集，不编造数值；
 - Qdrant Cloud 已按 Q18 回执 + 双闸门开启云写入（实测 `backend=qdrant-cloud`）；法务书面结论仍待回，C 级用户数据仍禁止入云，Qdrant 不可达时仍降级为本地进程内向量索引（不落盘、重启清空）；
 - qwen 未配置 / 未启用 / 输出未过校验 → 离线规则引擎；
-- BGE / DashScope embedding 不可用 → 确定性字符 n-gram 投影，并如实标注「非语义向量」。
+- BGE / DashScope embedding 不可用 → 确定性字符 n-gram 投影，并标注「非语义向量」。
 
 ## 3. 降级策略（硬性要求）
 
@@ -41,7 +41,7 @@
 | 前端 | 决策工作台 `workbench.html` | 直接访问 `workbench.html` | 两者共用同一 BFF |
 
 **任一外部依赖缺失都不得让既有 7 个视图失效**；降级必须在状态接口与
-`zhiyin_component_up` 指标中如实标注，不把降级实现冒充为已连接的真服务。
+`zhiyin_component_up` 指标中标注，不把降级实现冒充为已连接的真服务。
 
 ## 4. 指标清单（纯标准库输出，无 prometheus-client 依赖）
 

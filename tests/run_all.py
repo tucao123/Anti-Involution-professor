@@ -47,6 +47,8 @@ GROUPS: dict[str, list[tuple[str, str]]] = {
              ("python", "resume_export_matrix_test.py"),
              ("python", "layout_plan_test.py"), ("python", "skill_text_test.py"),
              ("python", "resume_llm_test.py"), ("python", "parse_schema_test.py"),
+             ("python", "autoset_test.py"), ("python", "zy_resume_fields_test.py"),
+             ("python", "zy_local_accounts_test.py"), ("python", "zy_login_flow_test.py"),
              ("python", "fullflow_e2e.py")],
     "perf": [("python", "real_slo_test.py")],
     "http": [("python", "zy_http_test.py"), ("python", "zy_cap_http.py"),

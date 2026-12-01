@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient  # noqa: E402
 
 import llm  # noqa: E402
+import local_vlm  # noqa: E402
 import privacy  # noqa: E402
 import resume_llm  # noqa: E402
 import server  # noqa: E402
@@ -50,7 +51,9 @@ def test_deidentify():
 
 
 def test_modes():
-    with patch.object(resume_llm.llm, "generate", side_effect=AssertionError("should not call api")):
+    # 本地模式断言聚焦「不外发 + mode 标记」，mock 掉真实模型调用（单元测试不依赖 Ollama）
+    with patch.object(resume_llm.llm, "generate", side_effect=AssertionError("should not call api")), \
+         patch.object(resume_llm.local_vlm, "polish", return_value={"polished": {}, "diagnosis": []}):
         local = resume_llm.run("resume_polish", dict(PAYLOAD), mode="local")
     ok("本地模式不外发", local["model_mode"] == "local" and local["fallback_reason"] is None)
 
@@ -108,7 +111,8 @@ def test_modes():
         except resume_llm.ResumeLLMError as exc:
             ok("项目方 API 仍需外发同意", str(exc) == "OUTBOUND_CONSENT_REQUIRED", str(exc))
 
-    with patch.object(resume_llm.llm, "generate", side_effect=llm.LLMUnavailable("UPSTREAM_UNREACHABLE")):
+    with patch.object(resume_llm.llm, "generate", side_effect=llm.LLMUnavailable("UPSTREAM_UNREACHABLE")), \
+         patch.object(resume_llm.local_vlm, "polish", return_value={"polished": {}, "diagnosis": []}):
         try:
             resume_llm.run("resume_polish", dict(PAYLOAD), mode="api",
                            connection=CONN, consent=True)
@@ -150,8 +154,10 @@ def test_http():
                                                     "model_mode": "api", "outbound_consent": True})
     ok("过渡期项目方 API 可用且凭证标注 owner", r.status_code == 200 and
        r.json().get("llm_status", {}).get("api", {}).get("credential") == "owner", r.text[:200])
-    r = client.post("/api/resume-polish", json={"target_role": "测试", **PAYLOAD,
-                                                "model_mode": "local"})
+    # 本地模式 HTTP 断言聚焦路由与 mode 标记，mock 掉真实模型（单元测试不依赖 Ollama）
+    with patch.object(local_vlm, "polish", return_value={"polished": {}, "diagnosis": []}):
+        r = client.post("/api/resume-polish", json={"target_role": "测试", **PAYLOAD,
+                                                    "model_mode": "local"})
     ok("本地模式仍可用", r.status_code == 200 and r.json().get("model_mode") == "local", r.text[:200])
 
 
