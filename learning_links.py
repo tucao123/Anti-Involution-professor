@@ -135,7 +135,7 @@ ALIASES = {
     "rn": "react native", "aws s3": "aws", "pyspark": "spark",
     "prometheus+grafana": "prometheus", "otel": "opentelemetry",
     "restful api": "openapi", "rest api": "openapi", "open api": "openapi",
-    "djangorestframework": "drf", "springcloud": "spring boot",
+    "djangorestframework": "drf", "springcloud": "spring boot", "spring": "spring boot",
     "ci": "ci/cd", "cd": "ci/cd", "actions": "github actions",
     "es": "elasticsearch", "k8s dashboard": "kubernetes",
 }
@@ -170,6 +170,11 @@ for _alias, _target in ALIASES.items():
 # 只给该技术的官方入口，不生成新 URL。短 key 放后面避免 "java" 抢掉 "javascript"。
 _ORDERED_KEYS = sorted((k for k in _INDEX if len(k) >= 3), key=len, reverse=True)
 
+# 归一化 key → 展示名（回答扫描时用官方条目名，别名只参与匹配）
+_TITLE = {}
+for _name, _url in LINKS.items():
+    _TITLE.setdefault(_key(_name), _name)
+
 
 def link_for(name: str) -> str:
     """归一化后查表；复合名按最长主技术前缀匹配；未命中返回空串，绝不猜 URL。"""
@@ -202,3 +207,47 @@ def links_for(stacks: Any) -> list[dict[str, str]]:
         why = str(item.get("why", ""))[:120] if isinstance(item, dict) else ""
         out.append({"title": title, "url": url, "why": why})
     return out[:12]
+
+
+def links_in_text(text: str, limit: int = 8) -> list[dict[str, str]]:
+    """从一段回答文本里扫出提到的技术名，只返回固定表命中的官方文档入口。
+
+    用于「回答涉及技术点就给文档查询」：文档入口必须在回答生成后按 answer 文本补，
+    检索阶段只按用户问题槽位查表是查不到的。长 key 优先，重叠区间只记一次，
+    未命中一律不给，绝不生成 URL。
+    """
+    raw = str(text or "")
+    if not raw:
+        return []
+    # 用与 _key 一致的归一：去括号内容 / 连字符 / 空格 / 括号，只保留可匹配串
+    norm_parts: list[str] = []
+    last = 0
+    for m in re.finditer(r"[（(][^）)]*[）)]", raw):
+        norm_parts.append(raw[last:m.start()])
+        last = m.end()
+    norm_parts.append(raw[last:])
+    norm = re.sub(r"[\s_\-]+", "", "".join(norm_parts)).lower()
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for key in _ORDERED_KEYS:
+        idx = norm.find(key)
+        if idx < 0:
+            continue
+        # 纯 ASCII key 要词边界，避免 java 命中 javascript、sql 命中 mysql 之类误报
+        if re.fullmatch(r"[a-z0-9+#.]+", key):
+            before = norm[idx - 1] if idx > 0 else ""
+            after = norm[idx + len(key)] if idx + len(key) < len(norm) else ""
+            if re.fullmatch(r"[a-z0-9]", before or " ") or re.fullmatch(r"[a-z0-9]", after or " "):
+                continue
+        url = _INDEX[key]
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        title = _TITLE.get(key) or _TITLE.get(_key(ALIASES.get(key, ""))) or key
+        # 固定表里全小写的条目名（java / flask / git…）展示时首字母大写，不影响 URL 白名单
+        if title and title[0].islower() and title.isalpha():
+            title = title[0].upper() + title[1:]
+        out.append({"title": title, "url": url, "why": "回答涉及的技术点"})
+        if len(out) >= limit:
+            break
+    return out

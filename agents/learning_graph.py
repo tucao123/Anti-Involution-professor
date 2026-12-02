@@ -23,7 +23,7 @@ TASK = "learning_path"
 # 缺口短句归一化为技术栈名的停用词：去掉「本周 / 写 3 条 / 练一次」这类动作包装
 _ACTION_WORDS = re.compile(r"(本周|这周|写\s*\d+\s*条|练一次|做一遍|至少|完成\s*\d+|一个|一次)")
 _JOB_CODE = re.compile(r"(?<![A-Za-z])[A-Z]{1,3}\d{4,}(?![A-Za-z])")
-_NO_EVIDENCE_NOTE = "本次岗位样本不足，按岗位方向给通用方向"
+_NO_EVIDENCE_NOTE = "缺少岗位样本证据，依据你填写的项目经历与目标岗位综合判断"
 
 
 def _normalize_gap(text: str) -> str:
@@ -53,24 +53,6 @@ def _clean_practice(text: str) -> str:
     if not s or _BANNED_HOW.search(s):
         return ""
     return _scrub(s, 160)
-
-
-def _basis_of(name: str, gaps: list, materials: list) -> str:
-    """依据来源由服务端判定：缺口命中 > 岗位样本命中 > 通用推测。不让模型自标。"""
-    token = re.sub(r"[\s_\-（）()]+", "", str(name or "").lower())
-    if not token:
-        return "通用推测"
-    for gap in (gaps or [])[:8]:
-        if token in re.sub(r"[\s_\-（）()]+", "", str(gap or "").lower()):
-            return "补学缺口"
-    for mat in (materials or [])[:6]:
-        if not isinstance(mat, dict):
-            continue
-        hay = re.sub(r"[\s_\-（）()]+", "", (
-            str(mat.get("text") or "") + str(mat.get("title") or "")).lower())
-        if token in hay:
-            return "岗位样本"
-    return "通用推测"
 
 
 def _retrieve_node(state: LearningState) -> dict[str, Any]:
@@ -141,15 +123,12 @@ def _validate_node(state: LearningState) -> dict[str, Any]:
     declared = any(str(x.get("step", "")).strip() for x in raw_stacks if isinstance(x, dict))
     prev = 0
     linked = 0
-    gaps = list(state.get("gaps") or [])
-    materials = list(state.get("materials") or [])
     for idx, item in enumerate(clean.get("stacks") or []):
         item["name"] = _scrub(item.get("name"), 40) or str(item.get("name") or "")[:40]
         item["why"] = _scrub(item.get("why"), 160)
         item["link"] = learning_links.link_for(item["name"])
         item["how"] = _clean_practice(item.get("how"))
         item["check"] = _clean_practice(item.get("check"))
-        item["basis"] = _basis_of(item["name"], gaps, materials)
         linked += bool(item["link"])
         if declared:
             try:

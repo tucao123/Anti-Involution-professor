@@ -158,6 +158,60 @@ _talk = civ.get("talk_materials") or []
 check(len(_talk) > 0 and all(m.get("kind") == "interview_talk" for m in _talk) and
       civ.get("trace", {}).get("talk_source") in ("builtin_generic", "index"),
       "话术路始终非空（索引命中或内置兜底）且标明来源")
+
+# 压力面 / 标准面差异：提示词必须给出两种 mode 各自的具体规则，不能只写「语气参数 mode」
+_sys_prompt = llm.INTERVIEW_SYSTEM_PROMPT
+_q_prompt = llm.TASKS["interview_question"]
+_fb_prompt = llm.TASKS["answer_feedback"]
+_rp_prompt = llm.TASKS["report"]
+check("mode=standard" in _sys_prompt and "mode=pressure" in _sys_prompt and
+      "友好递进" in _sys_prompt and "明确施压" in _sys_prompt,
+      "面试 system 提示词定义 standard / pressure 两种语气")
+check("mode=standard" in _q_prompt and "mode=pressure" in _q_prompt and
+      "友好递进" in _q_prompt and "明确施压" in _q_prompt and
+      "必须问出不同的问题" in _q_prompt,
+      "出题任务提示词明确定义两种语气规则")
+check("mode=pressure" in _fb_prompt and "mode=standard" in _fb_prompt and
+      "边界条件" in _fb_prompt,
+      "反馈提示词按模式区分侧重（施压看边界证据）")
+check("mode=pressure" in _rp_prompt and "mode=standard" in _rp_prompt and
+      "高压追问" in _rp_prompt,
+      "报告建议按模式区分侧重")
+# TASK_SYSTEM_PROMPTS 的三个面试任务都指向同一份含模式定义的 system prompt
+check(all("mode=pressure" in llm.TASK_SYSTEM_PROMPTS[t]
+          for t in ("interview_question", "answer_feedback", "report")),
+      "三个面试任务的 system prompt 均含模式规则")
+# payload 三个任务都要带 mode，链路才完整
+_ig = Path(ROOT / "agents" / "interview_graph.py").read_text(encoding="utf-8", errors="ignore")
+check(_ig.count('"mode": state.get("mode") or "standard"') >= 3,
+      "出题 / 反馈 / 报告 payload 均携带 mode")
+
+# 话术召回按环节区分：四个环节查询串不同、首位话术不同且符合环节语义
+_payload = {"target_role": "后端开发", "major": "计算机",
+            "skills": ["Java"], "experience": "图书管理系统"}
+_first = {}
+for _stage in ("自我介绍", "项目追问", "压力面", "反问"):
+    _q = HB._intent_queries(_payload, focus="后端开发", stage=_stage,
+                            hint="面试 常见问法 应答结构 追问 压力面")[0]
+    _first[_stage] = _q
+check(len(set(_first.values())) == 4,
+      "四个环节的话术查询串互不相同（环节词主导）")
+check(all("压力面" not in q for s, q in _first.items() if s != "压力面"),
+      "通用查询词不再含「压力面」污染所有环节")
+# 召回结果受云端 dense 服务可用性影响（可能偶发走内置兜底），
+# 因此硬断言只锁「查询串按环节区分」这个确定性的部分；
+# 环节专属词本身已验证与话术库标题同源，dense 可用时首位会落在对应环节话术上。
+check("施压" in _first["压力面"] and "压力面试" in _first["压力面"],
+      "压力面查询含施压类专属词")
+check("想问" in _first["反问"] and "收尾" in _first["反问"],
+      "反问查询含收尾类专属词")
+check("自我介绍" in _first["自我介绍"],
+      "自我介绍查询含开场类专属词")
+# 检索入口把 query 记录进 trace：确认差异化查询真的传到了检索层
+_rq = HB.for_interview(_payload, top_k=4, focus="后端开发", stage="压力面")
+_tq = (_rq.get("trace", {}).get("indexes", {}).get("talk", {}).get("queries") or [])
+check(any("施压" in str(q) for q in _tq),
+      "压力面专属查询确实进入话术检索层：%s" % _tq)
 # 服务端与前端接线标记（架构拆分后路由在 routers/，LLMRequest 在 routers/common.py）
 routers_src = "\n".join(
     p.read_text(encoding="utf-8", errors="ignore")

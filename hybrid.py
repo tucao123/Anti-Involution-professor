@@ -278,7 +278,23 @@ def _intent_queries(payload: dict[str, Any], focus: str = "",
     # 洞察缺口 gap_txt 只进岗位路（用于围绕用户待补能力发问），绝不进话术路，
     # 否则技术词会稀释话术意图、重演话术召回为 0 的老问题。
     if hint:
-        query = intent
+        # 话术路：当前环节词主导，固定通用词不能含环节专属词（否则所有环节都被带向同一类话术）。
+        # 原先 hint 含「压力面」且拼在最前，四个环节查询串只差末尾一个词，重排高度重叠。
+        # 这里按环节给专属查询词，通用部分只用中性词兜底；官方文档路保持原拼装。
+        generic = str(hint or "").strip()[:80]
+        stage_txt = str(stage or "").strip()[:40]
+        if generic.startswith("面试"):
+            stage_focus = {
+                "自我介绍": "自我介绍 开场 1 分钟 经历",
+                "项目追问": "项目 能力证明 最大困难 连环追问 为什么",
+                "压力面": "压力面试 施压 沉默 质疑 极端假设 挑衅",
+                "反问": "收尾 你还有什么想问的 结束语 表达意向",
+            }.get(stage_txt, stage_txt)
+            # 不用 focus：岗位/项目文本会把召回整体带向 job_info，material_kind 过滤后话术路为 0。
+            # 查询串保持短（环节核心词为主），过长会触发检索不稳定；中性词只留「面试 话术」兜底。
+            query = " ".join(x for x in (stage_focus, "面试 话术") if x).strip()
+        else:
+            query = intent
     else:
         query = " ".join(x for x in (head, skills_txt, scene, gap_txt, intent) if x).strip()
     return [query[:200]] if len(query) >= 2 else []

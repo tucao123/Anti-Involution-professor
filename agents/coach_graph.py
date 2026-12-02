@@ -210,19 +210,21 @@ def _validate_node(state: CoachState) -> dict[str, Any]:
         mats = list(state.get("materials") or [])
         titles = {str(m.get("title") or "") for m in mats if isinstance(m, dict)}
         intent = str(state.get("intent") or "general")
+        topics = list((state.get("intent_detail") or {}).get("topics") or [intent])
+        wants_plan = intent in ("job", "general") or (
+            intent == "mixed" and "job" in topics)
 
         # 1. URL 只认固定表；前端传来的 docs 也再过一次白名单。
         docs = [d for d in (clean.get("docs") or []) if d.get("url") in allowed]
         if not docs:
             docs = [d for d in (state.get("docs") or []) if d.get("url") in allowed]
-        clean["docs"] = docs[:8]
 
         # 2. evidence 标题必须在本次 materials 里，否则剔除。
         clean["evidence"] = [e for e in (clean.get("evidence") or [])
                              if e.get("title") in titles][:8]
 
-        # 3. focus 只在 job / general / mixed 的计划类问题出现。
-        if intent not in ("job", "general", "mixed"):
+        # 3. focus 只在用户明确问补学 / 学习 / 计划时保留；没问就不给补学动作。
+        if not wants_plan:
             clean["focus"] = []
 
         # 4. answer 不复述样本数值；证据不足给固定话术并追问一项。
@@ -232,10 +234,20 @@ def _validate_node(state: CoachState) -> dict[str, Any]:
             answer = NO_EVIDENCE_REPLY
             trace.append("gate: 证据不足 → 固定话术并追问")
         clean["answer"] = answer
+
+        # 5. 回答里只要提到技术点就补官方文档入口（确定性查固定表，不生成 URL）。
+        #    这一步必须在 answer 生成后做：检索阶段只能按用户问题里的槽位查，查不到回答新提到的技术。
+        seen_urls = {d.get("url") for d in docs}
+        for d in learning_links.links_in_text(answer):
+            if d.get("url") not in seen_urls:
+                seen_urls.add(d.get("url"))
+                docs.append(d)
+        clean["docs"] = docs[:8]
+
         clean["trace"] = {"intent": intent, "retrieved": len(mats),
                           "docs_source": "fixed_table" if docs else "none"}
-        trace.append("gate: docs=%d evidence=%d focus=%d" % (
-            len(docs), len(clean["evidence"]), len(clean.get("focus") or [])))
+        trace.append("gate: docs=%d evidence=%d focus=%d wants_plan=%s" % (
+            len(docs), len(clean["evidence"]), len(clean.get("focus") or []), wants_plan))
         return {"data": clean, "validated": True, "trace": trace}
     except Exception as exc:
         trace.append("validate: rejected (%s)" % type(exc).__name__)

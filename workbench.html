@@ -328,12 +328,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
 .lp-node.done{background:#ececea;border-color:#d6d6d1;border-left-color:#9b9b96;opacity:.62;transform:scale(.985)}
 .lp-node.done .lp-title{text-decoration:line-through;color:#6d6d68}
 .lp-node.done .lp-why,.lp-node.done .lp-doc{opacity:.55}
-/* 定向学习增强：依据角标 / 练法与自测 / 下一步聚焦 / 起点校准 / 进度条 */
-.lp-basis{display:inline-block;font-size:9px;font-weight:900;letter-spacing:.04em;padding:2px 6px;border-radius:2px;
-  border:1px solid currentColor;margin-left:6px;vertical-align:middle}
-.lp-basis.sample{color:#0d7f6d;background:#e7fbf6}
-.lp-basis.gap{color:#8a5a00;background:#fff5df}
-.lp-basis.generic{color:#777;background:#f0f0ec}
+/* 定向学习增强：练法与自测 / 下一步聚焦 / 起点校准 / 进度条 */
 .lp-practice{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:11px;line-height:1.6;color:#444}
 .lp-practice b{color:#0d7f6d;font-weight:900}
 .lp-next{outline:2px solid var(--accent-2);outline-offset:2px;box-shadow:0 0 0 4px rgba(13,127,109,.09)}
@@ -621,20 +616,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
             <div class="dim" style="font-size:11px;line-height:1.7;border:none;padding:6px 0;margin:2px 0 8px"><span id="insParseNote"></span></div>
             <label class="consent"><input type="checkbox" id="insAck"><span><b>不发送原文 / 隐私，不预测薪资 / 录用</b>。</span></label>
             <button class="btn btn-acid geo" id="insRun" style="width:100%">生成洞察与缺口清单 ↗</button>
-            <button class="btn btn-ghost geo" id="inSaveMat" type="button" style="margin-top:10px">存入本机材料库</button>
           </div>
           <div id="insResult"></div>
-          <div class="card">
-            <div class="meta" style="margin-bottom:14px">本机材料库</div>
-            <div class="grid2">
-              <div class="field"><label>标题</label><input type="text" id="mTitle" placeholder="例：某数据岗 JD"></div>
-              <div class="field"><label>标签</label><input type="text" id="mTag" placeholder="例：JD / 项目 / 面试素材"></div>
-            </div>
-            <div class="field"><label>内容</label><textarea id="mText" rows="4" placeholder="粘贴内容"></textarea></div>
-            <button class="btn btn-ink geo" id="mAdd">保存到本机材料库 ↗</button>
-            <div class="field" style="margin-top:22px"><label>搜索本机材料</label><input type="text" id="mSearch" placeholder="按标题 / 标签 / 内容搜索"></div>
-            <div id="mList"></div>
-          </div>
         </div>
       </section>
 
@@ -644,8 +627,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
           <div class="eyebrow">03 / 定向学习</div>
           <h1>定向学习</h1>
           <div class="card">
-            <p id="lrSource" style="font-size:12px;color:var(--gray);line-height:1.7;margin:0 0 14px"></p>
-            <div class="field"><label>补学清单（可留空）</label><input type="text" id="lrGaps" placeholder="技术栈，逗号分隔"></div>
+            <p class="muted" style="font-size:12px;line-height:1.7;margin:0 0 14px">学习方向综合你的岗位方向、项目经历与岗位样本生成。洞察提炼的缺口会自动作为参考，无需重复填写。</p>
+            <div class="field"><label>补充想学的技能（选填）</label><input type="text" id="lrGaps" placeholder="如 Python、SQL；留空则按岗位与项目综合生成"></div>
             <div class="field"><label>目标岗位</label><input type="text" id="lrGoal" placeholder="例：数据分析实习"></div>
             <button class="btn btn-ink geo" id="lrGen">生成技术栈学习方向 ↗</button>
           </div>
@@ -763,8 +746,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
           <div class="card"><p style="font-size:13px;line-height:1.8">仅用于研究与学习，不得用于商业行为。</p></div>
           <div class="card">
             <div class="meta" style="margin-bottom:14px">本机数据</div>
-            <p style="font-size:13px;line-height:1.9">看板 <b id="pfBoard">0</b> 条 · 材料 <b id="pfMat">0</b> 条（仅存本机）。</p>
-            <button class="btn btn-ghost geo" id="pfClear" style="margin-top:8px">清空本机看板与材料</button>
+            <p style="font-size:13px;line-height:1.9">看板 <b id="pfBoard">0</b> 条（仅存本机）。</p>
+            <button class="btn btn-ghost geo" id="pfClear" style="margin-top:8px">清空本机看板</button>
           </div>
         </div>
       </section>
@@ -951,7 +934,7 @@ const HINT={resume:'解析 → 润色 → 导出 DOCX。',
   profile:'账号、API 与隐私设置。',
   admin:'仅管理员可用。'};
 let view='resume', animating=false, API_OK=false, SESSION={logged_in:false,role:null,name:'',demo:false};
-const LS={board:'zhiyin.jtbd.board',mat:'zhiyin.jtbd.materials',learn:'zhiyin.jtbd.learning',polish:'zhiyin.jtbd.polish',known:'zhiyin.jtbd.known'};
+const LS={board:'zhiyin.jtbd.board',learn:'zhiyin.jtbd.learning',polish:'zhiyin.jtbd.polish',known:'zhiyin.jtbd.known'};
 
 function toast(msg){const t=$('#toast');t.innerHTML=msg;t.classList.add('show');
   clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),3200)}
@@ -1076,7 +1059,7 @@ function applyView(id){
   if(id==='admin')renderAdmin();
   if(id==='resume'){loadPolishTemplates();loadResumeModelStatus()}
   if(id==='profile'){renderProfile();renderPrivacy()}
-  if(id==='board')drawBoard();if(id==='insight')drawMat();
+  if(id==='board')drawBoard();
 }
 function go(id){
   if(animating||!(ORDER.includes(id)||EXTRA.includes(id))||id===view)return;
@@ -1368,8 +1351,8 @@ $('#insRun').onclick=async()=>{
     const freq=quad.slice(0,10).map(x=>'<div class="req"><div class="q"><b>'+esc(x.n)+'</b></div>'+
       '<div><span class="tag '+(x.d>=60?'ok':'')+'">'+esc(studyPriority(x.n,x.d))+'</span>'+
       '<span class="tag">'+(x.d>=60?'样本里常出现':'样本里偶尔出现')+'</span></div></div>').join('')||'<p class="muted">样本未命中技能词。</p>';
-    // 补学清单直接用 INSIGHT.gaps（专家 focus），与「定向学习」框完全同一批
-    const gaps=(INSIGHT.gaps||[]).map((x,i)=>'<div class="act"><div class="t">'+(i+1)+'. '+esc(x)+'</div></div>').join('');
+    // 缺口提炼数量只作一行淡提示；完整清单不再在洞察页重复展示，避免与定向学习抢戏
+    const gapCount=(INSIGHT.gaps||[]).filter(Boolean).length;
     const ev=evidence?('<div class="card"><div class="meta" style="margin-bottom:14px">三级权重逐条对照 · '+esc(evidence.total)+' 条</div>'+
       evidence.requirements.map(r=>'<div class="req"><div class="q">'+esc(r.requirement)+'<div class="why">'+esc(r.explanation)+'</div></div>'+
       '<div><span class="state '+r.state+'">'+esc(r.state_zh)+'</span></div></div>').join('')+
@@ -1389,9 +1372,10 @@ $('#insRun').onclick=async()=>{
       '<div style="margin-top:4px">'+(p.metrics||[]).map(m=>'<span class="tag ok">'+esc(m[0])+' '+esc(m[1])+'</span>').join('')+'</div></div>'+
       ctxCard+ragCard+
       (expert&&expert.data?'<div class="card"><div class="meta" style="margin-bottom:12px">专家解读</div>'+
-        '<p style="font-size:14px;line-height:1.9">'+esc(expert.data.reading||'')+'</p></div>':'')+
+        '<p style="font-size:14px;line-height:1.9">'+esc(expert.data.reading||'')+'</p>'+
+        (gapCount?'<p class="muted" style="font-size:12px;margin-top:12px">已提炼 '+gapCount+' 项能力缺口，生成学习方向时会自动参考 → 定向学习</p>':'')+'</div>':'')+
       '<div class="card"><div class="meta" style="margin-bottom:14px">岗位能力</div>'+freq+'</div>'+
-      (gaps?'<div class="card"><div class="meta" style="margin-bottom:14px">补学清单</div>'+gaps+'</div>':'')+ev+
+      ev+
       (meta.source?'<div class="card"><div class="meta" style="margin-bottom:12px">样本来源</div>'+
         '<p style="font-size:12px;line-height:1.8">'+esc(meta.source.name||'')+'</p></div>':'');
     toast('洞察完成 · <b>'+(((p.metrics||[])[0]||[])[0]||'0')+'</b> 条样本');
@@ -1649,23 +1633,14 @@ $('#inResume').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)retu
 })();
 // 清除已选文件
 $('#inClearFile').onclick=e=>{e.stopPropagation();pdSetFile(null);inNote('已清除文件')};
-$('#inSaveMat').onclick=()=>{
-  const text=$('#inText').value.trim();if(!text){toast('请先填写文本');return}
-  const r=getMat();r.unshift({title:(text.slice(0,24)||'未命名')+'…',tag:'输入解析',text,at:new Date().toLocaleDateString('zh-CN')});
-  setMat(r);drawMat();toast('已存入本机材料库');
-};
 
 /* ---- 02 定向学习（缺口来自洞察对齐；勾选进度只存本机） ---- */
-let INSIGHT=null;              // 最近一次洞察结果提炼出的缺口：{gaps,source,role,major,at}
+let INSIGHT=null;              // 最近一次洞察结果：{gaps,source,role,major,at}；gaps 仅作学习方向幕后参考，不在输入框重复显示
 let LR_STACKS=[],LR_NOTE='';   // 定向学习最近一次技术栈方向，供 AI 辅导上下文快照引用
-const LR_AUTO={};              // 记录上次自动写入的缺口，重生成洞察时以最新结果同步
 function syncLearning(){
   if(!INSIGHT)return;
-  const gaps=(INSIGHT.gaps||[]).slice(0,8).filter(Boolean).join('、');
-  // 以本次洞察结果为准：有则带入、无则清空，避免残留上一次的旧缺口
-  $('#lrGaps').value=gaps;LR_AUTO.gaps=gaps;
+  // 洞察缺口静默参与生成，不回填输入框、不重复展示；只自动带入目标岗位
   if(INSIGHT.role)autoSet('#lrGoal',INSIGHT.role,'goal');
-  $('#lrSource').innerHTML=gaps?'<b>'+esc(gaps)+'</b>':'';
 }
 const getLearn=()=>{try{return JSON.parse(localStorage.getItem(LS.learn)||'{}')}catch(e){return{}}};
 const setLearn=v=>localStorage.setItem(LS.learn,JSON.stringify(v));
@@ -1675,7 +1650,6 @@ const getKnown=()=>{try{return JSON.parse(localStorage.getItem(LS.known)||'{}')}
 function lrKnown(name){return !!getKnown()[String(name)];}
 function lrToggleKnown(name){const v=getKnown();v[String(name)]=!v[String(name)];localStorage.setItem(LS.known,JSON.stringify(v));}
 let LR_ROLE='';
-const BASIS_LABEL={'岗位样本':'sample','补学缺口':'gap','通用推测':'generic'};
 // 学习路径渲染：起点校准（已会项剔除）→ 进度 → 下一步聚焦 → 路径图 → 工具条
 function renderLearning(){
   if(!LR_STACKS.length)return;
@@ -1695,20 +1669,19 @@ function renderLearning(){
       '<div class="lp-row'+(items.length>1?' branch':'')+'">'+items.map(({s,i})=>{
         const name=s.name, done=lrDone(name), isNext=next&&name===next.name;
         const link=s.link&&/^https?:\/\//.test(s.link)?'<a class="lp-doc" href="'+esc(s.link)+'" target="_blank" rel="noopener">官方文档 ↗</a>':'<span class="lp-none">暂无官方链接</span>';
-        const basis='<span class="lp-basis '+(BASIS_LABEL[s.basis]||'generic')+'">'+esc(s.basis||'通用推测')+'</span>';
         const practice=(s.how||s.check)?'<div class="lp-practice">'+
           (s.how?'<div><b>怎么练</b> '+esc(s.how)+'</div>':'')+
           (s.check?'<div><b>自测</b> '+esc(s.check)+'</div>':'')+'</div>':'';
         return '<div class="lp-node'+(done?' done':'')+(isNext?' lp-next':'')+'"><div class="lp-head">'+
           '<input type="checkbox" class="lp-chk" data-k="'+esc(name)+'" '+(done?'checked':'')+'>'+
-          '<span class="lp-title">'+(i+1)+'. '+esc(name)+'</span>'+basis+
+          '<span class="lp-title">'+(i+1)+'. '+esc(name)+'</span>'+
           '<button type="button" class="lp-known" data-k="'+esc(name)+'" title="标记已会后不再计入路径">已会</button></div>'+
           '<div class="lp-why">'+esc(s.why||'')+'</div>'+practice+link+'</div>';
       }).join('')+'</div></div>';
   }).join('');
   const skippedRow=skipped.length?'<div class="dim" style="margin-top:12px">已会并剔除：'+esc(skipped.map(s=>s.name).join('、'))+'</div>':'';
   $('#lrResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:6px">岗位学习路径 · '+esc(LR_ROLE)+'</div>'+
-    '<div class="dim"><b>匹配依据</b>：'+esc(LR_NOTE||'按岗位方向给通用方向')+'</div>'+
+    '<div class="dim"><b>匹配依据</b>：'+esc(LR_NOTE||'依据你填写的项目经历与目标岗位综合判断')+'</div>'+
     '<div class="lp-progress"><span style="font-size:11px;color:var(--gray)">已学完 '+doneN+' / '+active.length+' 项'+(skipped.length?' · 已会 '+skipped.length+' 项':'')+'</span>'+
       '<div class="lp-progress-track"><div class="lp-progress-fill" style="width:'+pct+'%"></div></div></div>'+
     (next?'<div class="lp-focus">下一步 → '+esc(next.name)+(active.filter(s=>!lrDone(s.name)&&s.step===next.step).length>1?'（同步骤可并行）':'')+'</div>':'<div class="lp-focus">本路径已全部学完 ✓</div>')+
@@ -1729,9 +1702,9 @@ function renderLearning(){
 }
 function exportLearningMd(){
   const active=LR_STACKS.filter(s=>!lrKnown(s.name));
-  const lines=['# 岗位学习路径 · '+LR_ROLE,'','> 匹配依据：'+(LR_NOTE||'按岗位方向给通用方向'),''];
+  const lines=['# 岗位学习路径 · '+LR_ROLE,'','> 匹配依据：'+(LR_NOTE||'依据你填写的项目经历与目标岗位综合判断'),''];
   active.forEach((s,i)=>{
-    lines.push('## '+(i+1)+'. '+s.name+'（第 '+s.step+' 步 · '+s.basis+'）','',s.why,'');
+    lines.push('## '+(i+1)+'. '+s.name+'（第 '+s.step+' 步）','',s.why,'');
     if(s.how)lines.push('- 怎么练：'+s.how);
     if(s.check)lines.push('- 自测：'+s.check);
     if(s.link)lines.push('- 官方文档：'+s.link);
@@ -1743,9 +1716,11 @@ function exportLearningMd(){
   toast('已导出 Markdown');
 }
 $('#lrGen').onclick=async()=>{
-  const gaps=($('#lrGaps').value||'').split(/[,，、\n]+/).map(s=>s.trim()).filter(Boolean);
+  // 手动填的技能优先；留空时静默取洞察提炼的缺口作幕后参考，界面不重复展示
+  const manual=($('#lrGaps').value||'').split(/[,，、\n]+/).map(s=>s.trim()).filter(Boolean);
+  const gaps=manual.length?manual:((INSIGHT&&INSIGHT.gaps)||[]).slice(0,8).map(x=>String(x||'').trim()).filter(Boolean);
   const btn=$('#lrGen');
-  // 缺口可留空：做过洞察就用洞察缺口；没做过时，只要填了岗位字段也能按岗位方向给技术栈。
+  // 缺口可留空：做过洞察就静默用洞察缺口；没做过时，只要填了岗位字段也能按岗位方向给技术栈。
   if(!gaps.length&&!hasRealInsightInput()){
     $('#lrResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:12px">还缺少可用于匹配的信息</div>'+
       '<div class="dim">请先填写岗位信息或生成洞察缺口。</div></div>';
@@ -1785,7 +1760,7 @@ $('#lrGen').onclick=async()=>{
     const stacks=data.stacks.slice(0,8);
     LR_STACKS=stacks.map(s=>({name:String(s.name||'').slice(0,40),why:String(s.why||'').slice(0,160),
       step:Number(s.step)||1,how:String(s.how||'').slice(0,160),check:String(s.check||'').slice(0,160),
-      basis:String(s.basis||'通用推测'),link:s.link||''}));
+      link:s.link||''}));
     LR_NOTE=String(data.note||'').slice(0,260);
     LR_ROLE=String(data.role||goal).slice(0,80);
     renderLearning();
@@ -2131,8 +2106,10 @@ $('#coachSend').onclick=async()=>{
       if(d&&d.data&&d.data.answer){
         wait.querySelector('span').textContent=d.data.answer;
         const ev=d.data.trace||{},docs=Array.isArray(d.data.docs)?d.data.docs:[];
-        // focus 只在 job / general 的计划类问题出现，其它意图不显示「本周动作」。
-        const acts=(route.intent==='job'||route.intent==='general'||route.intent==='mixed')?(d.data.focus||[]).filter(Boolean):[];
+        // 本周动作只在明确问补学 / 学习 / 计划时出现：job / general，或 mixed 且 topics 含 job。
+        const wantsPlan=(route.intent==='job'||route.intent==='general'||
+          (route.intent==='mixed'&&(route.topics||[]).includes('job')));
+        const acts=wantsPlan?(d.data.focus||[]).filter(Boolean):[];
         if(acts.length)wait.insertAdjacentHTML('afterend',
           '<div class="card" style="font-size:11px;color:var(--gray)">本周动作：'+esc(acts.join(' · '))+'</div>');
         if(docs.length)wait.insertAdjacentHTML('afterend','<div class="card" style="font-size:11px">'+
@@ -2186,24 +2163,6 @@ $('#libRun').onclick=async()=>{
   }catch(e){toast('检索失败：'+esc(e.message))}
   finally{btn.disabled=false}
 };
-/* ---- 01 本机材料库（不进向量库） ---- */
-const getMat=()=>{try{return JSON.parse(localStorage.getItem(LS.mat)||'[]')}catch(e){return[]}};
-const setMat=v=>localStorage.setItem(LS.mat,JSON.stringify(v));
-function drawMat(){
-  const q=($('#mSearch').value||'').toLowerCase(),rows=getMat().filter(m=>(m.title+m.tag+m.text).toLowerCase().includes(q));
-  $('#mList').innerHTML=rows.length?rows.map((m,i)=>'<div class="req"><div class="q"><div class="ref">'+esc(m.tag)+' · '+esc(m.at)+'</div><b>'+esc(m.title)+'</b>'+
-    '<div class="why">'+esc(m.text.slice(0,180))+'</div></div><div><button class="del" data-mdel="'+i+'">删</button></div></div>').join(''):
-    '<div class="empty">没有材料。</div>';
-  $$('[data-mdel]').forEach(b=>b.onclick=()=>{const r=getMat();r.splice(+b.dataset.mdel,1);setMat(r);drawMat();toast('已删除（仅本机）')});
-}
-$('#mAdd').onclick=()=>{
-  const title=$('#mTitle').value.trim(),text=$('#mText').value.trim();
-  if(!title||!text){toast('请填标题和内容');return}
-  const r=getMat();r.unshift({title,tag:$('#mTag').value.trim()||'未分类',text,at:new Date().toLocaleDateString('zh-CN')});
-  setMat(r);['#mTitle','#mTag','#mText'].forEach(s=>$(s).value='');drawMat();toast('已保存到本机材料库');
-};
-$('#mSearch').oninput=drawMat;
-
 /* ---- 个人中心 · 用户须知（隐私合规） ---- */
 async function renderPrivacy(){
   const [st,aud]=await Promise.all([getJson('/api/privacy/status'),getJson('/api/privacy/audit')]);
@@ -2324,7 +2283,7 @@ function renderProfile(){
     admin:'管理员密码',demo:'演示身份'})[prov]||(SESSION.demo?'演示身份':'登录态有效');
   $('#pfRole').textContent=SESSION.role==='admin'?'管理员':(SESSION.role==='personal'?'个人':(SESSION.role||'未登录'));
   $('#pfDemo').textContent=SESSION.demo?'演示身份（非真实第三方 / 非生产凭据）':'正式身份';
-  $('#pfBoard').textContent=getBoard().length;$('#pfMat').textContent=getMat().length;
+  $('#pfBoard').textContent=getBoard().length;
   // 仅本地账号有密码可改；第三方 / 演示 / 管理员到此走各自入口
   const canPw=!!SESSION.has_local_password;
   $('#pfChangePw').style.display=canPw?'block':'none';
@@ -2333,7 +2292,7 @@ function renderProfile(){
 }
 $('#pfChangePw').onclick=()=>{location.href='/login.html?next='+encodeURIComponent(location.pathname||'/workbench.html')+'&change=1'};
 $('#pfClear').onclick=()=>{if(!confirm('确定清空本机看板与材料？此操作不可撤销，且不影响账号。'))return;
-  setBoard([]);setMat([]);setLearn({});renderProfile();drawBoard();drawMat();toast('已清空本机数据')};
+  setBoard([]);setLearn({});renderProfile();drawBoard();toast('已清空本机看板')};
 
 /* ---- 个人空间：自带大模型 API（密钥加密存服务端，页面只看得到形态） ---- */
 const LLM_PRESETS={qwen:{base:'https://dashscope.aliyuncs.com/compatible-mode/v1',model:'qwen-plus'},
@@ -2801,7 +2760,7 @@ const TOPO=(function(){
 /* ---- 初始化 ---- */
 // 主题跟随当前视图（默认 resume），刷新不再强制切成 insight 的黄绿色。
 document.body.dataset.view=view;TOPO.setView(view);
-checkApi();drawMat();loadSession();loadPolishTemplates();loadResumeModelStatus();
+checkApi();loadSession();loadPolishTemplates();loadResumeModelStatus();
 const hash=location.hash.slice(1);
 if((ORDER.includes(hash)||EXTRA.includes(hash)))setTimeout(()=>go(hash),100);
 </script>

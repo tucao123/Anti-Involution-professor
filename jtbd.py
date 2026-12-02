@@ -506,7 +506,7 @@ def status() -> dict[str, Any]:
         "states": list(STATES), "state_zh": STATE_ZH,
         "hard_conditions_separate": True, "no_percentage_score": True,
         "user_data": "C 级用户自带文本：仅本次请求内存处理，零落盘、零外发、零 RAG 入库",
-        "board_storage": "投递看板与材料库保存在浏览器 localStorage，由用户自己选择保存/删除",
+        "board_storage": "投递看板保存在浏览器 localStorage，由用户自己选择保存/删除",
         "allows_apply_now_and_drop": True,
         "usage_restriction": _clause(),
     }

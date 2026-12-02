@@ -57,7 +57,9 @@ def main() -> int:
               "app_context:COACH_CTX" in text and "project:project" in text)
         check("辅导按意图渲染官方入口 / 依据且本周动作按意图收敛",
               "d.data.docs" in text and "d.data.evidence" in text and
-              "route.intent==='job'||route.intent==='general'||route.intent==='mixed'" in text and
+              "wantsPlan=(route.intent==='job'||route.intent==='general'" in text and
+              "route.intent==='mixed'&&(route.topics||[]).includes('job')" in text and
+              "const acts=wantsPlan?" in text and
               "intent:route.intent" in text and "'intent:msg.slice" not in text)
         check("辅导复合意图前后端分流一致",
               "if((docHit||jobHit||projHit)&&itvHit)" in text and
@@ -71,11 +73,14 @@ def main() -> int:
         check("学习栈 / 面试报告摘要回流辅导上下文",
               "LR_STACKS=stacks.map" in text and "IV.report=" in text and
               "COACH_CTX.history.push" in text)
-        check("定向学习四组增强接线完整",
+        check("定向学习增强接线完整（无来源分类标签）",
               "function renderLearning()" in text and "lp-progress-fill" in text and
               "function exportLearningMd()" in text and
               "function lrToggleKnown(name)" in text and
-              "lp-basis" in text and "s.how" in text and "s.check" in text)
+              "s.how" in text and "s.check" in text and
+              "lp-basis" not in text and "BASIS_LABEL" not in text and
+              "通用推测" not in text,
+              "来源分类标签未清除")
         check("定向学习无模型时不兜底：失败即明确报错",
               "function lrLocalStacks" not in text and
               "function lrLinkFor" not in text and
@@ -83,6 +88,14 @@ def main() -> int:
               "定向学习需要线上大模型" in text and
               "未配置时不提供本地兜底路径" in text,
               "假兜底未清除或失败提示缺失")
+        check("补学清单与定向学习不冲突：洞察降级为淡提示、输入框选填不回填、缺口静默参考",
+              "已提炼 '" in text and "项能力缺口，生成学习方向时会自动参考" in text and
+              "补学清单（可留空）" not in text and
+              "id=\"lrSource\"" not in text and
+              "LR_AUTO" not in text and
+              "补充想学的技能（选填）" in text and
+              "manual.length?manual:((INSIGHT&&INSIGHT.gaps)" in text,
+              "补学清单仍在洞察页抢戏或定向学习重复展示")
         sys.path.insert(0, str(ROOT))
         import learning_links as _ll
         check("复合技术名认出主技术，泛化词不编 URL",

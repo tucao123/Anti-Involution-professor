@@ -106,6 +106,9 @@ def main() -> int:
        "task/system 提示词缺少无证据补学兜底规则")
     ok("mixed 提示词要求标注推断来源",
        "岗位样本暂无对应证据" in task_prompt and "岗位样本暂无对应证据" in sys_prompt)
+    ok("没问补学时不给补学方向 / 本周动作写进提示词",
+       "topics 不含 job 时" in task_prompt and "topics 不含 job 时" in sys_prompt and
+       "focus 必须为空数组" in task_prompt and "focus 必须为空数组" in sys_prompt)
     batch = learning_links.links_for([{"name": "Python", "why": "基础"}, "python", {"name": "沟通"}])
     ok("批量查表去重且不猜 URL", len(batch) == 1 and batch[0]["title"] == "Python", batch)
 
@@ -145,12 +148,40 @@ def main() -> int:
     ok("docs 意图 focus 被清空", r3["data"]["focus"] == [])
     ok("docs 意图不触发证据不足话术", "没有对应材料" not in r3["data"]["answer"])
     r4 = _validate({
-        "intent": "mixed", "data": {"answer": "补学先看 SQL 分组，面试按结论→动作→结果讲。",
-                                    "focus": ["补一遍 SQL 分组"]},
+        "intent": "mixed", "intent_detail": {"topics": ["job", "interview"]},
+        "data": {"answer": "补学先看 SQL 分组，面试按结论→动作→结果讲。",
+                 "focus": ["补一遍 SQL 分组"]},
         "materials": [{"title": "样本A", "text": "岗位要求 SQL 分组"}], "docs": [], "trace": [],
     })
-    ok("复合意图保留补学 focus", r4["data"]["focus"] == ["补一遍 SQL 分组"], r4["data"])
+    ok("问补学+面试的复合意图保留 focus", r4["data"]["focus"] == ["补一遍 SQL 分组"], r4["data"])
     ok("复合意图仍走证据闸门", "没有对应材料" not in r4["data"]["answer"], r4["data"]["answer"])
+    r4b = _validate({
+        "intent": "mixed", "intent_detail": {"topics": ["project", "interview"]},
+        "data": {"answer": "项目不足可用现有 Python 动作补充说明，面试按结论→动作→结果讲。",
+                 "focus": ["本周用 Java 写 REST 接口", "补一遍 Spring"]},
+        "materials": [{"title": "我的简历片段", "text": "用 Python 做过签到系统", "kind": "resume"}],
+        "docs": [], "trace": [],
+    })
+    ok("没问补学的项目+面试复合意图清空 focus",
+       r4b["data"]["focus"] == [], r4b["data"])
+    ok("没问补学的复合意图仍保留官方入口白名单",
+       all(d.get("url") in set(learning_links.LINKS.values()) for d in r4b["data"]["docs"]),
+       r4b["data"]["docs"])
+    # 回答涉及技术点 → 补官方文档：检索阶段没给 docs，也要在闸门按 answer 文本补上。
+    r5 = _validate({
+        "intent": "project", "data": {"answer": "现有 Python 动作可补一步缓存，Redis 先过一遍官方入门。",
+                                      "focus": []},
+        "materials": [{"title": "我的简历片段", "text": "用 Python 做过签到系统", "kind": "resume"}],
+        "docs": [], "trace": [],
+    })
+    ok("回答提到 Python 时自动补官方文档",
+       any(d.get("url") == learning_links.LINKS["python"] for d in r5["data"]["docs"]),
+       r5["data"]["docs"])
+    ok("回答提到 Redis 时自动补官方文档",
+       any(d.get("url") == learning_links.LINKS["redis"] for d in r5["data"]["docs"]),
+       r5["data"]["docs"])
+    ok("自动补的文档进入 trace 统计", r5["data"]["trace"]["docs_source"] == "fixed_table",
+       r5["data"]["trace"])
 
     # --- 6b. 前端 COACH_CTX 嵌套形状兼容：摊平后槽位 / 固定链接不丢 ---
     from agents import coach_graph as cg

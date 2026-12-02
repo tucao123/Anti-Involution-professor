@@ -167,7 +167,8 @@ def main():
     def spy_lp(task, system_prompt, instruction, payload, connection=None):
         captured["lp_task"] = task
         captured["lp_payload"] = payload
-        captured["lp_prompt_ok"] = ("严禁输出链接" in system_prompt and "岗位样本不足" in system_prompt
+        captured["lp_prompt_ok"] = ("严禁输出链接" in system_prompt
+                                    and "依据用户填写的项目经历与目标岗位综合判断" in system_prompt
                                     and "并行" in system_prompt)
         return {"ok": True, "provider": "qwen", "credential_scope": "server", "model": "test",
                 "data": {"role": "数据分析实习生", "note": "岗位样本常提到Python整理与SQL汇总。",
@@ -200,18 +201,17 @@ def main():
     ok("学习图只有三节点", lg.status()["nodes"] == ["retrieve", "generate", "validate"],
        str(lg.status()))
 
-    # 增强：练法 / 自测字段、依据来源服务端判定、违禁词丢弃
+    # 增强：练法 / 自测字段、无来源分类标签、违禁词丢弃
     ok("旧输出缺省练法字段也能过校验",
        all(s.get("how") == "" and s.get("check") == "" for s in stacks), str(stacks))
-    ok("依据来源按补学缺口优先判定", stacks[1]["basis"] == "补学缺口", str(stacks[1]))
+    ok("技术栈不输出来源分类标签", all("basis" not in s for s in stacks), str(stacks))
 
     def spy_practice(task, system_prompt, instruction, payload, connection=None):
         return {"ok": True, "provider": "qwen", "credential_scope": "server", "model": "test",
-                "data": {"role": "后端开发", "note": "按岗位方向给通用方向。",
+                "data": {"role": "后端开发", "note": "依据你填写的项目经历与目标岗位综合判断。",
                          "stacks": [
                              {"name": "Git", "why": "岗位样本常提到版本管理。", "step": 1,
-                              "how": "在本地仓库提交一次改动并查看历史。", "check": "能否说清 commit 与 branch 的区别？",
-                              "basis": "模型乱标"},
+                              "how": "在本地仓库提交一次改动并查看历史。", "check": "能否说清 commit 与 branch 的区别？"},
                              {"name": "SQL", "why": "分组汇总是用例。", "step": 2,
                               "how": "第 3 周看完某机构课程。", "check": "报名一门 ¥999 认证课。"},
                          ]}}
@@ -221,7 +221,7 @@ def main():
     lg.structured_call = orig_lg_sc
     ps = practice["data"]["stacks"]
     ok("练法与自测保留", ps[0]["how"] and ps[0]["check"], str(ps[0]))
-    ok("依据来源由服务端覆盖模型乱标", ps[0]["basis"] == "补学缺口", str(ps[0]))
+    ok("模型乱标的来源字段被丢弃", all("basis" not in s for s in ps), str(ps))
     ok("违禁周期/价格的练法与自测被丢弃", not ps[1]["how"] and not ps[1]["check"], str(ps[1]))
 
     import learning_links as _ll
@@ -231,7 +231,7 @@ def main():
     # step 倒退会被修正为不倒退；旧输出（无 step）按一项一步兼容
     def spy_step(task, system_prompt, instruction, payload, connection=None):
         return {"ok": True, "provider": "qwen", "credential_scope": "server", "model": "test",
-                "data": {"role": "数据分析实习生", "note": "按岗位方向给通用方向。",
+                "data": {"role": "数据分析实习生", "note": "依据你填写的项目经历与目标岗位综合判断。",
                          "stacks": [{"name": "Python", "why": "岗位样本常提到用Python整理数据。", "step": 3},
                                     {"name": "SQL", "why": "岗位样本常提到按维度汇总数据。", "step": 1},
                                     {"name": "pandas", "why": "岗位样本常提到做数据整理。", "step": 2}]}}
@@ -272,7 +272,7 @@ def main():
        str(captured.get("dispatch_lp")))
     lg.run = orig_lg_run
 
-    # 无材料时明确标注推测；岗位编号与模型编造 URL 一律清掉；未命中字典留空链接
+    # 无材料时如实说明缺证据并标注综合判断；岗位编号与模型编造 URL 一律清掉；未命中字典留空链接
     from agents.learning_graph import _NO_EVIDENCE_NOTE
 
     def spy_code(task, system_prompt, instruction, payload, connection=None):
@@ -295,7 +295,7 @@ def main():
     lg.structured_call = orig_lg_sc
     atools.retrieve_job = orig_rj
     cs = coded["data"]["stacks"]
-    ok("无材料时标注按方向推测", _NO_EVIDENCE_NOTE in coded["data"]["note"],
+    ok("无材料时如实标注综合判断", _NO_EVIDENCE_NOTE in coded["data"]["note"],
        coded["data"]["note"][:100])
     ok("岗位编号已脱敏", "J10378" not in coded["data"]["note"] and "J10378" not in cs[0]["why"],
        coded["data"]["note"][:80])
