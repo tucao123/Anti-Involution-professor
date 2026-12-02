@@ -45,7 +45,9 @@ INTENT_RULES: list[tuple[str, list[str]]] = [
     ("job", ["岗位要求", "JD", "职责", "技能要求", "要什么", "招人要求"]),
     ("interview", ["这题", "刚才回答", "刚才面试", "面试报告", "面试", "追问",
                    "自我介绍", "怎么答", "模拟面", "回答"]),
-    ("project", ["我的项目", "这个项目", "我做的那个", "项目怎么"]),
+    ("project", ["我的项目", "这个项目", "我做的那个", "项目怎么", "项目改进",
+                 "项目优化", "项目的改进", "项目亮点", "项目复盘", "讲讲项目",
+                 "说说项目", "项目不足", "项目问题", "简历里的项目"]),
     ("skill_gap", ["差距", "短板", "缺什么", "覆盖率", "能力对齐", "还差"]),
     ("resume", ["简历", "项目经历", "改写", "锚点", "经历包装"]),
     ("plan", ["计划", "怎么练", "学习路线", "先学", "安排", "从哪开始", "下一步"]),
@@ -100,7 +102,19 @@ def _purge_locked() -> int:
 
 def _detect_intent(text: str) -> str:
     low = text.lower()
+    # 护栏永远先判：薪资 / 录用 / 撤回 / 焦虑不能被复合意图绕过。
     for intent, words in INTENT_RULES:
+        if intent in _GUARD_INTENTS and any(w in low for w in words):
+            return intent
+    has_learn = any(w in low for w in _COMPOUND_LEARN_WORDS)
+    has_project = any(w in low for w in _COMPOUND_PROJECT_WORDS)
+    has_interview = any(w in low for w in _COMPOUND_INTERVIEW_WORDS)
+    # 「项目改进 + 面试改进」也要拆成两路，否则整句被 interview 吞掉、只答面试一半。
+    if (has_learn or has_project) and has_interview:
+        return "mixed"
+    for intent, words in INTENT_RULES:
+        if intent in _GUARD_INTENTS:
+            continue
         if any(w in low for w in words):
             return intent
     return "general"
@@ -123,23 +137,50 @@ def _slots(text: str, app_context: dict[str, Any] | None = None) -> list[str]:
     return found[:12]
 
 
-ROUTE_INTENTS = ("docs", "job", "interview", "project", "general")
+ROUTE_INTENTS = ("docs", "job", "interview", "project", "general", "mixed")
+_GUARD_INTENTS = {"salary_forecast", "admission_odds", "withdraw", "anxiety"}
+# 复合意图：同时问「补学/岗位能力」与「面试技巧」时不能再被单一 interview 吞掉。
+_COMPOUND_DOC_WORDS = ("文档", "官方链接", "官方文档", "资料", "看什么", "怎么学",
+                       "学什么", "学习顺序", "先学哪")
+_COMPOUND_LEARN_WORDS = ("补学", "补什么", "该补", "学习内容", "技能差距", "短板",
+                         "缺什么", "岗位要求", "jd", "职责", "技能要求", "要什么", "招人要求")
+_COMPOUND_INTERVIEW_WORDS = ("这题", "刚才回答", "刚才面试", "面试报告", "面试",
+                             "追问", "自我介绍", "怎么答", "模拟面", "回答",
+                             "面试环节", "表达", "控场")
+_COMPOUND_PROJECT_WORDS = ("项目改进", "项目优化", "项目的改进", "项目亮点", "项目复盘",
+                           "讲讲项目", "说说项目", "项目不足", "项目问题", "简历里的项目",
+                           "我的项目", "这个项目", "我做的那个", "项目怎么")
 
 
 def route_intent(text: str, app_context: dict[str, Any] | None = None) -> dict[str, Any]:
     """本地结构化意图：{intent, slots, source}；原文只在本函数栈内存活，不外发不落盘。
 
-    只输出 docs / job / interview / project / general 五类；护栏与旧规则意图归到 general，
-    由服务端固定话术接管，保证路由契约稳定。
+    输出 docs / job / interview / project / general / mixed 六类，外加护栏意图原样透出
+    （salary_forecast / admission_odds / withdraw / anxiety），由 SAFE_REPLIES 固定话术接管，
+    不能被复合意图绕过；其它旧规则意图归到 general。
     """
     clean, pii_hits, _ = user_jd.redact(str(text or "")[:600])
     intent = _detect_intent(clean)
-    if intent not in ROUTE_INTENTS:
+    if intent not in ROUTE_INTENTS and intent not in _GUARD_INTENTS:
         intent = "general"
     slots = _slots(clean, app_context)
+    if intent == "mixed":
+        low = clean.lower()
+        topics = []
+        if any(w in low for w in _COMPOUND_DOC_WORDS):
+            topics.append("docs")
+        if any(w in low for w in _COMPOUND_LEARN_WORDS):
+            topics.append("job")
+        if any(w in low for w in _COMPOUND_PROJECT_WORDS):
+            topics.append("project")
+        if any(w in low for w in _COMPOUND_INTERVIEW_WORDS):
+            topics.append("interview")
+        topics = list(dict.fromkeys(topics)) or ["general"]
+    else:
+        topics = [intent]
     del clean
-    return {"intent": intent, "slots": slots, "source": "local-rules",
-            "pii_redacted": pii_hits}
+    return {"intent": intent, "slots": slots, "topics": topics,
+            "source": "local-rules", "pii_redacted": pii_hits}
 
 
 def _compose(intent: str, slots: list[str], turn: int, last_intent: str) -> str:
@@ -175,6 +216,9 @@ def _compose(intent: str, slots: list[str], turn: int, last_intent: str) -> str:
                "只谈能力方向，不谈该岗位的薪资、地点或录用判断。",
         "project": "先说清这个项目的目标、你负责的动作和可核对的结果，再对应到岗位要求；"
                    "没有写出的技术栈我不会替你补。",
+        "mixed": "分两块走：补学先看岗位要求里你举不出证据的 1–2 项，每项补一个能自测的小例子；"
+                 "面试技巧用「结论 → 项目动作 → 可核对结果」三段讲，先给判断依据再举证。"
+                 "你给我目标岗位和最近一个项目，我再对齐到具体能力。",
         "general": "我可以陪你做四类练习：技能差距拆解、面试回答结构、简历锚点、"
                    "一周学习安排。直接说你想先做哪一类，或贴一个技能名。"
                    "数值与流程都由确定性规则生成，我不替你下结论。",

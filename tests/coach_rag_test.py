@@ -40,10 +40,20 @@ def main() -> int:
         "interview": "刚才面试我答得怎么样，这道题怎么答",
         "project": "我的这个项目怎么讲才清楚",
         "general": "你好，随便聊聊",
+        "mixed": "给我项目补学的内容以及我面试所需的技巧",
     }
     for want, text in cases.items():
         r = coach.route_intent(text, {"stacks": [{"name": "Python"}]})
         ok("意图分流 %s" % want, r["intent"] == want, r)
+    mixed = coach.route_intent("给我项目补学的内容以及我面试所需的技巧", {})
+    ok("复合意图同时带岗位补学与面试两路", mixed["topics"] == ["job", "interview"], mixed)
+    projmix = coach.route_intent("说一说项目的改进之处和面试环节的改进之处", {})
+    ok("项目改进+面试改进判为复合且两路都在",
+       projmix["intent"] == "mixed" and projmix["topics"] == ["project", "interview"], projmix)
+    ok("纯项目问题仍判 project 不被吞",
+       coach.route_intent("我的这个项目怎么讲才清楚")["intent"] == "project")
+    ok("复合意图不被护栏误吞", coach.route_intent("面试薪资预测")["intent"] == "salary_forecast",
+       coach.route_intent("面试薪资预测"))
     ok("意图来源标注本地规则", coach.route_intent("你好")["source"] == "local-rules")
     ok("意图抽取技术槽位来自 app_context",
        "Python" in coach.route_intent("给点文档", {"stacks": [{"name": "Python"}]})["slots"])
@@ -82,6 +92,20 @@ def main() -> int:
     ok("未命中的技术名不给假链接", all(d["title"] != "沟通能力" for d in lr["docs"]))
     ok("stacks 进入查询扩展", "FastAPI" in lr["trace"]["stacks_in_query"])
     ok("检索标注固定链接来源", lr["trace"]["docs_source"] == "fixed_table")
+    mx = hybrid.for_coach_mixed({}, focus="项目补学与面试技巧")
+    ok("复合检索保留岗位补学路", "job_materials" in mx and isinstance(mx["job_materials"], list), mx.get("trace"))
+    ok("复合检索保留面试话术路", len(mx.get("talk_materials") or []) > 0, mx.get("trace"))
+    ok("复合检索合并两路且不丢证据", len(mx.get("materials") or []) >= len(mx.get("talk_materials") or []),
+       mx.get("count"))
+    # 岗位证据库为空是常态：提示词必须要求混合意图仍答补学，不能只答话术。
+    task_prompt = llm.TASKS["coach"]
+    sys_prompt = llm.COACH_SYSTEM_PROMPT
+    ok("mixed 提示词要求 job_info 为空仍答补学",
+       "job_info 为空时不得跳过补学" in task_prompt and
+       "job_info 为空时不要跳过补学部分" in sys_prompt,
+       "task/system 提示词缺少无证据补学兜底规则")
+    ok("mixed 提示词要求标注推断来源",
+       "岗位样本暂无对应证据" in task_prompt and "岗位样本暂无对应证据" in sys_prompt)
     batch = learning_links.links_for([{"name": "Python", "why": "基础"}, "python", {"name": "沟通"}])
     ok("批量查表去重且不猜 URL", len(batch) == 1 and batch[0]["title"] == "Python", batch)
 
@@ -120,6 +144,13 @@ def main() -> int:
     })
     ok("docs 意图 focus 被清空", r3["data"]["focus"] == [])
     ok("docs 意图不触发证据不足话术", "没有对应材料" not in r3["data"]["answer"])
+    r4 = _validate({
+        "intent": "mixed", "data": {"answer": "补学先看 SQL 分组，面试按结论→动作→结果讲。",
+                                    "focus": ["补一遍 SQL 分组"]},
+        "materials": [{"title": "样本A", "text": "岗位要求 SQL 分组"}], "docs": [], "trace": [],
+    })
+    ok("复合意图保留补学 focus", r4["data"]["focus"] == ["补一遍 SQL 分组"], r4["data"])
+    ok("复合意图仍走证据闸门", "没有对应材料" not in r4["data"]["answer"], r4["data"]["answer"])
 
     # --- 6b. 前端 COACH_CTX 嵌套形状兼容：摊平后槽位 / 固定链接不丢 ---
     from agents import coach_graph as cg
@@ -133,6 +164,12 @@ def main() -> int:
     ok("COACH_CTX 摊平后可读 stacks",
        any(str(s.get("name")) == "PostgreSQL" for s in flat.get("stacks", [])), flat)
     ok("COACH_CTX 摊平后可读 skills", "FastAPI" in flat.get("skills", []), flat)
+    routed = cg._intent_node({
+        "message": "给我项目补学的内容以及我面试所需的技巧",
+        "app_context": {}, "trace": [],
+    })
+    ok("图内识别复合意图", routed.get("intent") == "mixed" and
+       routed.get("intent_detail", {}).get("topics") == ["job", "interview"], routed)
     seeded = cg._retrieve_node({
         "message": "给点文档", "intent": "docs", "slots": [], "materials": [], "payload": {},
         "app_context": {}, "project": "", "docs": [{"title": "FastAPI", "url": learning_links.LINKS["fastapi"]}],
@@ -141,6 +178,18 @@ def main() -> int:
     ok("图内复用前端固定链接而不是丢弃",
        any(d.get("url") == learning_links.LINKS["fastapi"] for d in seeded.get("docs", [])),
        seeded.get("docs"))
+    mixdocs = cg._retrieve_node({
+        "message": "说一说项目的改进之处和面试环节的改进之处", "intent": "mixed",
+        "slots": ["Python"], "materials": [{"title": "我的简历片段", "text": "x", "kind": "resume"}],
+        "payload": {}, "app_context": {"stacks": [{"name": "FastAPI"}]}, "project": "", "docs": [],
+        "retrieve_round": 0, "trace": [],
+    })
+    ok("复合意图也召回官方入口（不再只 docs 意图给）",
+       any(d.get("url") == learning_links.LINKS["python"] for d in mixdocs.get("docs", [])),
+       mixdocs.get("docs"))
+    ok("简历片段材料在复合检索中被保留",
+       any(m.get("kind") == "resume" for m in mixdocs.get("materials", [])),
+       mixdocs.get("materials"))
 
     # --- 7. 状态与图接口 ---
     from agents.state import CoachState
@@ -148,8 +197,8 @@ def main() -> int:
         ok("CoachState 含字段 %s" % field, field in CoachState.__annotations__)
     ok("coach 图仍含五节点",
        {"intent", "retrieve", "decide", "answer", "validate"} <= set(coach_graph.build_graph().nodes))
-    ok("coach 状态声明五类路由意图", coach_graph.status()["route_intents"] ==
-       ["docs", "job", "interview", "project", "general"])
+    ok("coach 状态声明五类基础意图 + 复合意图", coach_graph.status()["route_intents"] ==
+       ["docs", "job", "interview", "project", "general", "mixed"])
 
     wb = (ROOT / "workbench.html").read_text(encoding="utf-8", errors="ignore")
     mirror = (ROOT / "web" / "public" / "workbench.html").read_text(encoding="utf-8", errors="ignore")

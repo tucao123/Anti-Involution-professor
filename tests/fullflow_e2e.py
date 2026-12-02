@@ -209,8 +209,10 @@ def main() -> int:
             "agent": "interview", "target_role": ROLE, "skills": SKILLS,
             "experience": PROJECT, "focus": PROJECT, "stage": "自我介绍",
             "gaps": gaps, "top_k": 4}))
-        ok("面试检索 200 且话术路非空", ctx.status_code == 200 and
-           len((ctx.json().get("talk_materials") or [])) > 0,
+        ok("面试检索 200 / 话术路非空 / 忽略补学缺口",
+           ctx.status_code == 200 and
+           len((ctx.json().get("talk_materials") or [])) > 0 and
+           (ctx.json().get("gaps") or []) == [],
            "%s %s" % (ctx.status_code, str(ctx.json())[:200]))
         mats = (ctx.json().get("materials") or []) if ctx.status_code == 200 else []
         r = timed("面试出题", lambda: client.post("/api/llm", json={

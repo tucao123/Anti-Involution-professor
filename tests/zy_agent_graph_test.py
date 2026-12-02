@@ -5,7 +5,7 @@
 覆盖方案验收点：
 - 三张图可构建、节点齐全、无现代依赖时降级
 - 状态字段完整（尤其 interview 的 answer/gaps 不被 LangGraph 丢弃）
-- 缺口联动：gaps 进状态、双索引隔离、答案正确传递
+- 缺口边界：gaps 只在反馈/报告对照，出题与双索引不接补学清单
 - 合规：C 级原文闸门、审计、checkpointer 不存原文
 - dispatch 按 task 分发、异常降级 legacy
 """
@@ -74,24 +74,39 @@ def main():
        g["gaps"][0] == "SQL分组" and g["gaps"][1] == "Python清洗" and len(g["gaps"][2]) == 80,
        str(g)[:200])
 
-    # 双索引：gaps 只进岗位路（用 mock 避免真实检索）
+    # 双索引：出题检索不接补学缺口（用 mock 避免真实检索）
     import agents.interview_graph as iv
     import agents.tools as atools
     orig = atools.retrieve_interview
     captured = {}
 
     def fake_invoke(args):
-        captured["gaps_json"] = args.get("gaps_json")
-        captured["has_talk"] = "talk" in args
+        captured["args"] = args
         return {"job_materials": [], "talk_materials": []}
 
     class FakeTool:
         invoke = staticmethod(fake_invoke)
     atools.retrieve_interview = FakeTool()
     iv._retrieve_dual({"role": "ai", "gaps": ["SQL分组"], "stage_name": "压力面", "trace": []})
-    ok("检索传 gaps", "SQL分组" in (captured.get("gaps_json") or ""), str(captured))
-    ok("话术路不吃 gaps", captured.get("has_talk") is False, str(captured))
+    ok("出题检索不吃补学缺口", "gaps_json" not in captured.get("args", {}), str(captured))
+    ok("检索保留话术路隔离", "talk" not in captured.get("args", {}), str(captured))
     atools.retrieve_interview = orig
+
+    # 出题入口：即使旧调用传了 gaps，也不得进入出题 payload / hints
+    orig_q_sc = iv.structured_call
+
+    def spy_question(task, system_prompt, instruction, payload, connection=None):
+        captured["q_gaps"] = payload.get("gaps")
+        captured["q_hints"] = payload.get("_hints") or ""
+        return {"ok": True, "data": {"question": "讲讲你做过的项目"},
+                "model": "test", "provider": "server"}
+
+    iv.structured_call = spy_question
+    iv.run_question("数据分析", stage=1, gaps=["SQL分组"], project="做过订单分析看板")
+    iv.structured_call = orig_q_sc
+    ok("出题 payload 不带补学缺口", captured.get("q_gaps") == [], str(captured.get("q_gaps")))
+    ok("出题提示不强制覆盖缺口", "补学缺口" not in captured.get("q_hints", ""),
+       str(captured.get("q_hints")))
 
     # 答案传递（回归 bug）：正常路径走 structured_call，mock 它验证 answer 进 payload
     orig_sc = iv.structured_call
@@ -184,6 +199,34 @@ def main():
        str([s["step"] for s in stacks]))
     ok("学习图只有三节点", lg.status()["nodes"] == ["retrieve", "generate", "validate"],
        str(lg.status()))
+
+    # 增强：练法 / 自测字段、依据来源服务端判定、违禁词丢弃
+    ok("旧输出缺省练法字段也能过校验",
+       all(s.get("how") == "" and s.get("check") == "" for s in stacks), str(stacks))
+    ok("依据来源按补学缺口优先判定", stacks[1]["basis"] == "补学缺口", str(stacks[1]))
+
+    def spy_practice(task, system_prompt, instruction, payload, connection=None):
+        return {"ok": True, "provider": "qwen", "credential_scope": "server", "model": "test",
+                "data": {"role": "后端开发", "note": "按岗位方向给通用方向。",
+                         "stacks": [
+                             {"name": "Git", "why": "岗位样本常提到版本管理。", "step": 1,
+                              "how": "在本地仓库提交一次改动并查看历史。", "check": "能否说清 commit 与 branch 的区别？",
+                              "basis": "模型乱标"},
+                             {"name": "SQL", "why": "分组汇总是用例。", "step": 2,
+                              "how": "第 3 周看完某机构课程。", "check": "报名一门 ¥999 认证课。"},
+                         ]}}
+
+    lg.structured_call = spy_practice
+    practice = lg.run(gaps=["Git 分支管理"], role="后端开发", materials=[])
+    lg.structured_call = orig_lg_sc
+    ps = practice["data"]["stacks"]
+    ok("练法与自测保留", ps[0]["how"] and ps[0]["check"], str(ps[0]))
+    ok("依据来源由服务端覆盖模型乱标", ps[0]["basis"] == "补学缺口", str(ps[0]))
+    ok("违禁周期/价格的练法与自测被丢弃", not ps[1]["how"] and not ps[1]["check"], str(ps[1]))
+
+    import learning_links as _ll
+    ok("链接白名单扩充命中 Kafka",
+       _ll.link_for("Kafka").startswith("https://kafka.apache.org/"), _ll.link_for("Kafka"))
 
     # step 倒退会被修正为不倒退；旧输出（无 step）按一项一步兼容
     def spy_step(task, system_prompt, instruction, payload, connection=None):
@@ -332,6 +375,14 @@ def main():
        all(k in fb_prompt for k in ("结构逻辑：5=", "证据支撑：5=", "岗位匹配：5=",
                                    "表达清晰：5=", "2 分和 4 分取相邻两档之间")),
        "answer_feedback 提示词缺少逐档锚点")
+
+    q_prompt = llm.TASK_SYSTEM_PROMPTS["interview_question"] + llm.TASKS["interview_question"]
+    ok("出题提示词不强制从缺口发问",
+       "必须从 gaps" not in q_prompt and "为了覆盖补学清单而人为造题" in q_prompt,
+       "interview_question 提示词仍保留缺口必问规则")
+    ok("状态描述不再承诺缺口出题",
+       "从 gaps 挑项" not in iv.status().get("gap_link", ""),
+       str(iv.status().get("gap_link")))
 
     iv.structured_call = lambda task, sp, ins, payload, connection=None: {
         "ok": True, "data": {"advice": ["对应最低维度补一条证据"], "anchors": ["补一项可核对结果"]},

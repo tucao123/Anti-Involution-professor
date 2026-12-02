@@ -41,6 +41,38 @@ def _scrub(text: str, limit: int) -> str:
     return re.sub(r"\s+", " ", s).strip()[:limit]
 
 
+# 练法 / 自测里若出现这些词，说明模型违反了「不承诺周期 / 机构 / 证书」的硬限制，直接丢弃该字段
+_BANNED_HOW = re.compile(
+    r"(https?://|第\s*\d+\s*周|每周|\d+\s*(小时|课时|天|个月)|课程|书籍|机构|价格|"
+    r"¥|￥|\d+\s*元|证书|认证|考试|报名|购买|承诺|保证)")
+
+
+def _clean_practice(text: str) -> str:
+    """练法 / 自测的闸门：命中硬限制词就整条丢弃，否则脱敏后限长。"""
+    s = str(text or "").strip()
+    if not s or _BANNED_HOW.search(s):
+        return ""
+    return _scrub(s, 160)
+
+
+def _basis_of(name: str, gaps: list, materials: list) -> str:
+    """依据来源由服务端判定：缺口命中 > 岗位样本命中 > 通用推测。不让模型自标。"""
+    token = re.sub(r"[\s_\-（）()]+", "", str(name or "").lower())
+    if not token:
+        return "通用推测"
+    for gap in (gaps or [])[:8]:
+        if token in re.sub(r"[\s_\-（）()]+", "", str(gap or "").lower()):
+            return "补学缺口"
+    for mat in (materials or [])[:6]:
+        if not isinstance(mat, dict):
+            continue
+        hay = re.sub(r"[\s_\-（）()]+", "", (
+            str(mat.get("text") or "") + str(mat.get("title") or "")).lower())
+        if token in hay:
+            return "岗位样本"
+    return "通用推测"
+
+
 def _retrieve_node(state: LearningState) -> dict[str, Any]:
     """岗位证据检索：前端证据优先，缺省时现场检索；异常吞掉但如实记录。"""
     from .tools import retrieve_job
@@ -109,10 +141,15 @@ def _validate_node(state: LearningState) -> dict[str, Any]:
     declared = any(str(x.get("step", "")).strip() for x in raw_stacks if isinstance(x, dict))
     prev = 0
     linked = 0
+    gaps = list(state.get("gaps") or [])
+    materials = list(state.get("materials") or [])
     for idx, item in enumerate(clean.get("stacks") or []):
         item["name"] = _scrub(item.get("name"), 40) or str(item.get("name") or "")[:40]
         item["why"] = _scrub(item.get("why"), 160)
         item["link"] = learning_links.link_for(item["name"])
+        item["how"] = _clean_practice(item.get("how"))
+        item["check"] = _clean_practice(item.get("check"))
+        item["basis"] = _basis_of(item["name"], gaps, materials)
         linked += bool(item["link"])
         if declared:
             try:

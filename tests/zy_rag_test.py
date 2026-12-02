@@ -108,6 +108,35 @@ check("LangChain" in q["hits"][0]["text"] or "Python" in q["hits"][0]["text"],
 q2 = rag.query("Docker Kubernetes 容器化")
 check(any("Docker" in h["text"] for h in q2["hits"]), "另一组技能词也能召回")
 
+# 片段可读性：新入库 chunk 从完整句子开头；历史残句在检索出口补省略号。
+sample_jd = (
+    "一、工作职责 跟进AI智能体主流技术栈与解决方案，沉淀可复用组件与落地方法论，"
+    "输出标准化技术文档，助力团队AI技术体系搭建与业务创新，推动产品智能化升级与研发效能提升。"
+    "参与核心模块设计与开发，攻克关键技术难题，保障系统稳定性与可扩展性，持续改善代码质量。"
+    "三、技术沉淀与团队赋能 持续迭代、维护项目全套技术文档，统一团队代码规范与研发标准，"
+    "提升整体研发规范化水平，沉淀项目开发、问题排查、AI落地等实战经验，"
+    "参与团队技术复盘与技术共建，助力团队整体技术能力升级。"
+    "任职资格 1、2027届本科及以上学历，计算机科学与技术、软件工程、大数据技术、人工智能等相关专业。"
+    "2、熟悉产品研发全流程，理解敏捷开发方法论，具备良好的代码规范与工程化思维。"
+    "3、熟练掌握至少一门主流编程语言，具备独立的问题拆解能力与学习意愿。"
+    "4、具备良好的沟通协作能力与文档撰写能力，能适应快速迭代的研发节奏。"
+)
+chunks = rag._chunks(sample_jd)
+check(len(chunks) >= 2, "chunk 切分不为空", len(chunks))
+check(any(c.startswith("参与核心模块设计与开发") for c in chunks) and
+      any(c.startswith("任职资格") for c in chunks),
+      "overlap 从完整句子开头而非句中截断", [c[:16] for c in chunks])
+check(rag.snippet_from_start("或科研级软件项目开发经历；熟悉产品研发全流程，理解敏捷开发。").startswith("…熟悉"),
+      "检索出口把残句片段规整到完整句开头")
+check(rag.snippet_from_start("跟进AI智能体主流技术栈与解决方案，输出标准化技术文档。").startswith("跟进"),
+      "开头已是完整句的片段不被误裁")
+check(rag.snippet_from_start(".问题排查与修复：负责现有系统的Bug排查。").startswith("…问题排查"),
+      "开头孤立标点被剥离并标节选")
+check(rag.snippet_from_start("…2. 计算机基础扎实，理解常用数据结构。").startswith("…2."),
+      "已带节选符的片段不重复加省略号")
+check(rag.snippet_from_start("3年以上 Python/Java后端开发经验").startswith("3年"),
+      "开头是数量描述的片段不被误裁")
+
 print("=== 4. 第二份文档 / D 级来源 / 删除 ===")
 res2 = rag.ingest(text="远程岗位样本：要求熟悉 React 与 TypeScript，了解 Figma 与设计系统，"
                        "具备跨团队沟通协作能力，熟悉用户访谈与可用性测试流程。",

@@ -89,6 +89,37 @@ LINKS = {
     "android": "https://developer.android.com/docs",
     "flutter": "https://docs.flutter.dev/",
     "react native": "https://reactnative.dev/docs/getting-started",
+    # 数据与工程高频补充（均为官方 developers / docs 首页，不指向具体教程）
+    "kafka": "https://kafka.apache.org/documentation/",
+    "rabbitmq": "https://www.rabbitmq.com/docs",
+    "elasticsearch": "https://www.elastic.co/docs",
+    "clickhouse": "https://clickhouse.com/docs",
+    "hive": "https://cwiki.apache.org/confluence/display/Hive/Home",
+    "dbt": "https://docs.getdbt.com/",
+    "flink": "https://nightlies.apache.org/flink/flink-docs-stable/",
+    "scala": "https://docs.scala-lang.org/",
+    "julia": "https://docs.julialang.org/",
+    "ruby": "https://docs.ruby-lang.org/",
+    "swiftui": "https://developer.apple.com/documentation/swiftui",
+    "asp.net": "https://learn.microsoft.com/zh-cn/aspnet/",
+    "symfony": "https://symfony.com/doc/current/index.html",
+    "drf": "https://www.django-rest-framework.org/",
+    "sqlalchemy": "https://docs.sqlalchemy.org/",
+    "celery": "https://docs.celeryq.dev/",
+    "junit": "https://junit.org/junit5/docs/current/user-guide/",
+    "maven": "https://maven.apache.org/guides/",
+    "gradle": "https://docs.gradle.org/current/userguide/userguide.html",
+    "terraform": "https://developer.hashicorp.com/terraform/docs",
+    "ansible": "https://docs.ansible.com/",
+    "github actions": "https://docs.github.com/zh/actions",
+    "ci/cd": "https://docs.github.com/zh/actions",
+    "selenium": "https://www.selenium.dev/documentation/",
+    "playwright": "https://playwright.dev/",
+    "swagger": "https://swagger.io/docs/",
+    "openapi": "https://spec.openapis.org/oas/latest.html",
+    "protobuf": "https://protobuf.dev/",
+    "grpc": "https://grpc.io/docs/",
+    "opengl": "https://www.khronos.org/opengl/wiki/Main_Page",
 }
 
 ALIASES = {
@@ -103,6 +134,10 @@ ALIASES = {
     "html5": "html", "css3": "css", "keras2": "keras",
     "rn": "react native", "aws s3": "aws", "pyspark": "spark",
     "prometheus+grafana": "prometheus", "otel": "opentelemetry",
+    "restful api": "openapi", "rest api": "openapi", "open api": "openapi",
+    "djangorestframework": "drf", "springcloud": "spring boot",
+    "ci": "ci/cd", "cd": "ci/cd", "actions": "github actions",
+    "es": "elasticsearch", "k8s dashboard": "kubernetes",
 }
 
 _SUFFIXES = ("从入门到精通", "官方文档", "入门教程", "基础教程", "实战教程",
@@ -124,10 +159,30 @@ def _key(name: str) -> str:
 for _name, _url in LINKS.items():
     _INDEX[_key(_name)] = _url
 
+# 别名也注册为可前缀匹配入口（如 springcloud → spring.io/guides），
+# 否则「Spring Cloud 微服务」这类复合名认不出主技术。
+for _alias, _target in ALIASES.items():
+    _alias_url = _INDEX.get(_key(_target))
+    if _alias_url:
+        _INDEX.setdefault(_alias, _alias_url)
+
+# 长 key 优先：复合名（如「Python 异步编程」「Spring Cloud 微服务」）先认出主技术，
+# 只给该技术的官方入口，不生成新 URL。短 key 放后面避免 "java" 抢掉 "javascript"。
+_ORDERED_KEYS = sorted((k for k in _INDEX if len(k) >= 3), key=len, reverse=True)
+
 
 def link_for(name: str) -> str:
-    """归一化后查表；未命中返回空串，绝不猜 URL。"""
-    return _INDEX.get(_key(name), "")
+    """归一化后查表；复合名按最长主技术前缀匹配；未命中返回空串，绝不猜 URL。"""
+    k = _key(name)
+    if not k:
+        return ""
+    hit = _INDEX.get(k)
+    if hit:
+        return hit
+    for key in _ORDERED_KEYS:
+        if k.startswith(key):
+            return _INDEX[key]
+    return ""
 
 
 def links_for(stacks: Any) -> list[dict[str, str]]:

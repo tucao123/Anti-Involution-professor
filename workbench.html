@@ -328,6 +328,29 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
 .lp-node.done{background:#ececea;border-color:#d6d6d1;border-left-color:#9b9b96;opacity:.62;transform:scale(.985)}
 .lp-node.done .lp-title{text-decoration:line-through;color:#6d6d68}
 .lp-node.done .lp-why,.lp-node.done .lp-doc{opacity:.55}
+/* 定向学习增强：依据角标 / 练法与自测 / 下一步聚焦 / 起点校准 / 进度条 */
+.lp-basis{display:inline-block;font-size:9px;font-weight:900;letter-spacing:.04em;padding:2px 6px;border-radius:2px;
+  border:1px solid currentColor;margin-left:6px;vertical-align:middle}
+.lp-basis.sample{color:#0d7f6d;background:#e7fbf6}
+.lp-basis.gap{color:#8a5a00;background:#fff5df}
+.lp-basis.generic{color:#777;background:#f0f0ec}
+.lp-practice{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:11px;line-height:1.6;color:#444}
+.lp-practice b{color:#0d7f6d;font-weight:900}
+.lp-next{outline:2px solid var(--accent-2);outline-offset:2px;box-shadow:0 0 0 4px rgba(13,127,109,.09)}
+.lp-next::before{content:'下一步';position:absolute;top:-11px;right:10px;font-size:9px;font-weight:900;
+  color:#fff;background:var(--accent-2);padding:2px 7px;border-radius:2px;letter-spacing:.06em}
+.lp-known{font-size:10px;font-weight:800;color:#777;background:none;border:1px solid var(--line);
+  border-radius:2px;padding:3px 6px;cursor:pointer;margin-left:auto;white-space:nowrap}
+.lp-known:hover{border-color:var(--accent-2);color:#0d7f6d}
+.lp-known.on{background:#ececea;color:#777;text-decoration:line-through;cursor:default}
+.lp-skipped{opacity:.32;filter:grayscale(1)}
+.lp-progress{margin:14px 0 4px}
+.lp-progress-track{height:7px;background:var(--line);border-radius:999px;overflow:hidden;margin-top:6px}
+.lp-progress-fill{height:100%;background:var(--accent-2);transition:width .4s var(--ease)}
+.lp-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.lp-tools .btn{font-size:10px;padding:9px 14px}
+.lp-focus{font-size:11px;color:#0d7f6d;font-weight:800;background:#e7fbf6;border:1px solid #b8ede1;
+  padding:8px 12px;border-radius:2px;margin-top:10px;line-height:1.6}
 .lp-arrow{width:2px;height:36px;margin:9px 0;position:relative;
   background:linear-gradient(var(--accent-2),rgba(31,191,166,.12))}
 .lp-arrow::after{content:'';position:absolute;bottom:-1px;left:-4px;
@@ -648,6 +671,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
             </div>
             <div class="field"><label>你的真实项目（≥10 字）</label><textarea id="ivProj" rows="3" placeholder="做过什么项目，结果如何"></textarea></div>
             <p id="ivAutoNote" style="font-size:11px;color:#b8b8b0;line-height:1.7;margin:-6px 0 14px">解析出的项目已带入，可修改。</p>
+            <p style="font-size:11px;color:#b8b8b0;line-height:1.7;margin:-6px 0 14px">出题依据：目标岗位 + 你填写的真实项目；定向学习不会改写模拟面试题目。</p>
             <label class="consent"><input type="checkbox" id="ivAck"><span><b>反馈只引用原话、不承诺录用</b>。</span></label>
             <button class="btn btn-acid geo" id="ivStart">开始面试 ↗</button>
           </div>
@@ -894,7 +918,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
   <div class="llm-tip">
     <div class="meta">线上专家尚未启用</div>
     <h3 id="llmTipTitle">配置线上大模型，解锁完整专家解读</h3>
-    <p>当前服务端与你的账号都没有配置线上大模型 API。洞察解读、学习方向、面试出题与反馈这些「专家」能力会走本地规则兜底——能用，但不会有针对你岗位定制的解读与补学动作。</p>
+    <p>当前服务端与你的账号都没有配置线上大模型 API。洞察解读、面试出题与反馈这些「专家」能力会走本地规则兜底——能用，但不会有针对你岗位定制的解读；定向学习需要线上模型，未配置时不提供。</p>
     <p>简历解析、检索证据、DOCX 导出等本地能力不受影响。你可以在个人中心填入自己的 API key（密钥加密存储，页面不回显），即刻解锁完整专家能力。</p>
     <div class="note">本提示每个登录会话只显示一次。暂时不想配置可直接关闭，不影响使用。</div>
     <div class="acts">
@@ -927,7 +951,7 @@ const HINT={resume:'解析 → 润色 → 导出 DOCX。',
   profile:'账号、API 与隐私设置。',
   admin:'仅管理员可用。'};
 let view='resume', animating=false, API_OK=false, SESSION={logged_in:false,role:null,name:'',demo:false};
-const LS={board:'zhiyin.jtbd.board',mat:'zhiyin.jtbd.materials',learn:'zhiyin.jtbd.learning',polish:'zhiyin.jtbd.polish'};
+const LS={board:'zhiyin.jtbd.board',mat:'zhiyin.jtbd.materials',learn:'zhiyin.jtbd.learning',polish:'zhiyin.jtbd.polish',known:'zhiyin.jtbd.known'};
 
 function toast(msg){const t=$('#toast');t.innerHTML=msg;t.classList.add('show');
   clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),3200)}
@@ -1016,12 +1040,11 @@ function ivSummary(qa){
   return {turns:list.length,dimensions:rows,overall:overall,weakest:weakest,source:source};
 }
 // 离线兜底评分（服务端返回 503 时用）：只保留数据契约，来源标 local，前端不展示规则分。
-function ivLocalScores(q,a,gaps){
+function ivLocalScores(q,a){
   const t=String(a||''),n=t.length;
   const stage=/首先|其次|然后|最后|背景|动作|结果|因为|所以|当时|后来/.test(t);
   const result=/\d|%|结果|提升|完成|产出|指标|数据/.test(t);
   const sentences=(t.match(/[。！？!?]/g)||[]).length;
-  const gs=(gaps||[]).slice(0,4).filter(Boolean).map(x=>String(x).slice(0,4));
   const qt=(String(q||'').match(/[\u4e00-\u9fff]{2,4}/g)||[]).slice(0,12);
   const mk=(dim,v,why)=>({dimension:dim,score:Math.max(1,Math.min(5,v)),why:'本地规则：'+why});
   return [
@@ -1029,8 +1052,8 @@ function ivLocalScores(q,a,gaps){
        n+' 字，'+(stage?'有阶段词但结果交代偏弱':'缺结构层次')),
     mk('证据支撑',1+(result?2:0)+(/\d/.test(t)?1:0)+(n>=100?1:0),
        result?'含结果/数据线索':'未给可核对的结果或数据'),
-    mk('岗位匹配',2+(gs.some(g=>t.includes(g))?1:0)+(qt.some(x=>t.includes(x))?1:0)+(n>=60?1:0),
-       gs.some(g=>t.includes(g))?'回应了补学缺口':'未扣住题目或补学缺口'),
+    mk('岗位匹配',2+(qt.some(x=>t.includes(x))?1:0)+(n>=60?1:0),
+       qt.some(x=>t.includes(x))?'回应了题目线索':'未扣住题目'),
     mk('表达清晰',2+(n>=20&&n<=400?1:0)+(sentences>=2?1:0)+(!/(嗯|那个|就是){3,}/.test(t)?1:0),
        sentences>=2?'层次基本清楚':'表述可再收束')
   ];
@@ -1648,6 +1671,77 @@ const getLearn=()=>{try{return JSON.parse(localStorage.getItem(LS.learn)||'{}')}
 const setLearn=v=>localStorage.setItem(LS.learn,JSON.stringify(v));
 function lrMark(name,done){const v=getLearn();v[String(name)]=!!done;setLearn(v);}
 function lrDone(name){return !!getLearn()[String(name)];}
+const getKnown=()=>{try{return JSON.parse(localStorage.getItem(LS.known)||'{}')}catch(e){return{}}};
+function lrKnown(name){return !!getKnown()[String(name)];}
+function lrToggleKnown(name){const v=getKnown();v[String(name)]=!v[String(name)];localStorage.setItem(LS.known,JSON.stringify(v));}
+let LR_ROLE='';
+const BASIS_LABEL={'岗位样本':'sample','补学缺口':'gap','通用推测':'generic'};
+// 学习路径渲染：起点校准（已会项剔除）→ 进度 → 下一步聚焦 → 路径图 → 工具条
+function renderLearning(){
+  if(!LR_STACKS.length)return;
+  const all=LR_STACKS;
+  const active=all.filter(s=>!lrKnown(s.name));       // 起点校准：已会的从有效路径剔除
+  const skipped=all.filter(s=>lrKnown(s.name));
+  const doneN=active.filter(s=>lrDone(s.name)).length;
+  const pct=active.length?Math.round(doneN/active.length*100):0;
+  const next=active.find(s=>!lrDone(s.name));
+  const groups={};
+  active.forEach((s,i)=>{const st=Math.max(1,Math.min(8,Number(s.step)||i+1));(groups[st]=groups[st]||[]).push({s,i})});
+  const steps=Object.keys(groups).map(Number).sort((a,b)=>a-b);
+  const rows=steps.map((st,gi)=>{
+    const items=groups[st];
+    return (gi?'<div class="lp-arrow"></div>':'')+
+      '<div class="lp-group"><div class="lp-tag">第 '+st+' 步'+(items.length>1?' · 可并行':'')+'</div>'+
+      '<div class="lp-row'+(items.length>1?' branch':'')+'">'+items.map(({s,i})=>{
+        const name=s.name, done=lrDone(name), isNext=next&&name===next.name;
+        const link=s.link&&/^https?:\/\//.test(s.link)?'<a class="lp-doc" href="'+esc(s.link)+'" target="_blank" rel="noopener">官方文档 ↗</a>':'<span class="lp-none">暂无官方链接</span>';
+        const basis='<span class="lp-basis '+(BASIS_LABEL[s.basis]||'generic')+'">'+esc(s.basis||'通用推测')+'</span>';
+        const practice=(s.how||s.check)?'<div class="lp-practice">'+
+          (s.how?'<div><b>怎么练</b> '+esc(s.how)+'</div>':'')+
+          (s.check?'<div><b>自测</b> '+esc(s.check)+'</div>':'')+'</div>':'';
+        return '<div class="lp-node'+(done?' done':'')+(isNext?' lp-next':'')+'"><div class="lp-head">'+
+          '<input type="checkbox" class="lp-chk" data-k="'+esc(name)+'" '+(done?'checked':'')+'>'+
+          '<span class="lp-title">'+(i+1)+'. '+esc(name)+'</span>'+basis+
+          '<button type="button" class="lp-known" data-k="'+esc(name)+'" title="标记已会后不再计入路径">已会</button></div>'+
+          '<div class="lp-why">'+esc(s.why||'')+'</div>'+practice+link+'</div>';
+      }).join('')+'</div></div>';
+  }).join('');
+  const skippedRow=skipped.length?'<div class="dim" style="margin-top:12px">已会并剔除：'+esc(skipped.map(s=>s.name).join('、'))+'</div>':'';
+  $('#lrResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:6px">岗位学习路径 · '+esc(LR_ROLE)+'</div>'+
+    '<div class="dim"><b>匹配依据</b>：'+esc(LR_NOTE||'按岗位方向给通用方向')+'</div>'+
+    '<div class="lp-progress"><span style="font-size:11px;color:var(--gray)">已学完 '+doneN+' / '+active.length+' 项'+(skipped.length?' · 已会 '+skipped.length+' 项':'')+'</span>'+
+      '<div class="lp-progress-track"><div class="lp-progress-fill" style="width:'+pct+'%"></div></div></div>'+
+    (next?'<div class="lp-focus">下一步 → '+esc(next.name)+(active.filter(s=>!lrDone(s.name)&&s.step===next.step).length>1?'（同步骤可并行）':'')+'</div>':'<div class="lp-focus">本路径已全部学完 ✓</div>')+
+    '<div class="lp-flow">'+rows+'</div>'+skippedRow+
+    '<div class="lp-tools">'+
+      '<button type="button" class="btn btn-ghost lr-export">导出 Markdown ↗</button>'+
+      '<button type="button" class="btn btn-ghost lr-reset">重置进度</button>'+
+    '</div>'+
+    '<div class="dim" style="margin-top:10px">勾选=已学完；「已会」=起点校准（从路径剔除）。进度只存本机，不进画像；学习路径只用于自己补学，不会改写模拟面试题目。</div></div>';
+  $$('.lp-chk').forEach(c=>c.onchange=()=>{lrMark(c.dataset.k,c.checked);renderLearning();
+    toast(c.checked?'已学完 '+c.dataset.k:'已取消 '+c.dataset.k)});
+  $$('.lp-known').forEach(b=>b.onclick=()=>{if(b.classList.contains('on'))return;lrToggleKnown(b.dataset.k);renderLearning();
+    toast(lrKnown(b.dataset.k)?'已将 '+b.dataset.k+' 标为已会':'已恢复 '+b.dataset.k)});
+  $$('.lp-known').forEach(b=>{if(lrKnown(b.dataset.k))b.classList.add('on')});
+  const exp=$('.lr-export');if(exp)exp.onclick=exportLearningMd;
+  const rst=$('.lr-reset');if(rst)rst.onclick=()=>{
+    localStorage.removeItem(LS.learn);localStorage.removeItem(LS.known);renderLearning();toast('学习进度与已会标记已重置')};
+}
+function exportLearningMd(){
+  const active=LR_STACKS.filter(s=>!lrKnown(s.name));
+  const lines=['# 岗位学习路径 · '+LR_ROLE,'','> 匹配依据：'+(LR_NOTE||'按岗位方向给通用方向'),''];
+  active.forEach((s,i)=>{
+    lines.push('## '+(i+1)+'. '+s.name+'（第 '+s.step+' 步 · '+s.basis+'）','',s.why,'');
+    if(s.how)lines.push('- 怎么练：'+s.how);
+    if(s.check)lines.push('- 自测：'+s.check);
+    if(s.link)lines.push('- 官方文档：'+s.link);
+    lines.push('- 状态：'+(lrDone(s.name)?'已学完':'待学'),'');
+  });
+  const blob=new Blob([lines.join('\n')],{type:'text/markdown;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='职引者-学习路径.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  toast('已导出 Markdown');
+}
 $('#lrGen').onclick=async()=>{
   const gaps=($('#lrGaps').value||'').split(/[,，、\n]+/).map(s=>s.trim()).filter(Boolean);
   const btn=$('#lrGen');
@@ -1660,7 +1754,6 @@ $('#lrGen').onclick=async()=>{
   btn.disabled=true;
   const stop=stageProgress(btn,['① 正在匹配岗位方向…','② 正在检索技术栈素材…','③ 正在生成学习路径…']);
   const goal=$('#lrGoal').value.trim()||(INSIGHT&&INSIGHT.role)||$('#insTargetRole').value.trim()||'目标岗位';
-  let lrErr='';
   try{
     // 岗位证据优先复用洞察那次检索；没有就按当前岗位字段现场检索一次（只为匹配依据，不写库、不落盘）
     let mats=(INSIGHT&&INSIGHT.materials||[]).slice(0,6);
@@ -1681,44 +1774,26 @@ $('#lrGen').onclick=async()=>{
         career_context:(INSIGHT&&INSIGHT.career_context)||expertContextFromInputs(),
         materials:mats}});
       data=r&&r.data;
-    }catch(e){lrErr=e&&e.message||'生成请求失败';}
-    if(lrErr)throw new Error(lrErr);
-    if(!data||!Array.isArray(data.stacks)||!data.stacks.length)throw new Error('学习方向生成失败，请重试');
+    }catch(e){
+      const code=(e&&e.code)||'';
+      const noModel=code==='LLM_NOT_ENABLED'||/未配置|未启用|NO_CREDENTIAL|LLM_DISABLED/.test(e&&e.message||'');
+      throw new Error(noModel
+        ? '定向学习需要线上大模型：请先到个人中心配置 API（或启用服务端模型）。未配置时不提供本地兜底路径。'
+        : ('学习方向生成失败：'+((e&&e.message)||'请重试')));
+    }
+    if(!data||!Array.isArray(data.stacks)||!data.stacks.length)throw new Error('学习方向生成失败，请重试或先配置线上模型');
     const stacks=data.stacks.slice(0,8);
-    LR_STACKS=stacks.map(s=>({name:String(s.name||'').slice(0,40),why:String(s.why||'').slice(0,160),step:Number(s.step)||1}));
+    LR_STACKS=stacks.map(s=>({name:String(s.name||'').slice(0,40),why:String(s.why||'').slice(0,160),
+      step:Number(s.step)||1,how:String(s.how||'').slice(0,160),check:String(s.check||'').slice(0,160),
+      basis:String(s.basis||'通用推测'),link:s.link||''}));
     LR_NOTE=String(data.note||'').slice(0,260);
-    // 按 step 分组：同一步并行共行，步骤之间用箭头纵向连接
-    const groups={};
-    stacks.forEach((s,i)=>{const st=Math.max(1,Math.min(8,Number(s.step)||i+1));(groups[st]=groups[st]||[]).push({s,i})});
-    const steps=Object.keys(groups).map(Number).sort((a,b)=>a-b);
-    const rows=steps.map((st,gi)=>{
-      const items=groups[st];
-      return (gi?'<div class="lp-arrow"></div>':'')+
-        '<div class="lp-group"><div class="lp-tag">第 '+st+' 步'+(items.length>1?' · 可并行':'')+'</div>'+
-        '<div class="lp-row'+(items.length>1?' branch':'')+'">'+items.map(({s,i})=>{
-          const name=String(s.name||'').slice(0,40);
-          const link=s.link&&/^https?:\/\//.test(s.link)?'<a class="lp-doc" href="'+esc(s.link)+'" target="_blank" rel="noopener">官方文档 ↗</a>':'<span class="lp-none">暂无官方链接</span>';
-          const done=lrDone(name);
-          return '<div class="lp-node'+(done?' done':'')+'"><div class="lp-head">'+
-            '<input type="checkbox" class="lp-chk" data-k="'+esc(name)+'" '+(done?'checked':'')+'>'+
-            '<span class="lp-title">'+(i+1)+'. '+esc(name)+'</span></div>'+
-            '<div class="lp-why">'+esc(s.why||'')+'</div>'+link+'</div>';
-        }).join('')+'</div></div>';
-    }).join('');
-    $('#lrResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:14px">岗位学习路径 · '+esc(data.role||goal)+'</div>'+
-      '<div class="dim"><b>匹配依据</b>：'+esc(data.note||'按岗位方向给通用方向')+'</div>'+
-      '<div class="lp-flow">'+rows+'</div>'+
-      '<div class="dim" style="margin-top:18px">勾选表示已学完，进度只存本机。</div></div>';
-    $$('.lp-chk').forEach(c=>{
-      const node=c.closest('.lp-node');
-      c.onchange=()=>{lrMark(c.dataset.k,c.checked);node.classList.toggle('done',c.checked);
-        toast(c.checked?'已学完 '+c.dataset.k:'已取消 '+c.dataset.k)};
-    });
+    LR_ROLE=String(data.role||goal).slice(0,80);
+    renderLearning();
     toast('已生成 <b>'+stacks.length+'</b> 个技术栈方向');
   }catch(e){
     $('#lrResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:12px">生成未完成</div>'+
       '<div class="dim">'+esc(e&&e.message||'未知错误')+'</div>'+
-      '<div class="dim">请确认服务在线后重试。</div></div>';
+      '<div class="dim">若未配置线上模型，请到个人中心配置后重试。</div></div>';
     toast('生成失败：'+esc(e&&e.message||'未知错误'))
   }
   finally{stop();btn.disabled=false;btn.textContent='生成技术栈学习方向 ↗'}
@@ -1739,8 +1814,9 @@ $('#ivStart').onclick=async()=>{
   if(isSampleCopy($('#ivProj'))){toast('"你的真实项目"里是示例文字，请换成你自己的项目再开始');return}
   if(!hasRealInterviewInput()){toast('请先填写岗位或项目，或点「解析」带入');return}
   const role=$('#ivRole').value.trim()||'目标岗位', proj=$('#ivProj').value.trim();
-  // 上一轮洞察对齐提炼出的补学缺口：带进面试，让项目追问/压力面围绕短板发问
+  // 补学缺口只在反馈/报告里复盘，不进检索与出题；出题只看简历/岗位事实。
   IV.gaps=((INSIGHT&&INSIGHT.gaps)||[]).slice(0,8).map(x=>String(x||'').trim()).filter(Boolean).map(x=>x.slice(0,80));
+  const ivSkills=parsedSkillNames().slice(0,20);
   IV.stage=0;IV.qa=[];IV.sid=null;IV.ack=true;IV.materials=[];IV.jobMats=[];IV.talkMats=[];IV.ivCtx=null;
   $('#ivResult').innerHTML='';
   if(IV.submitting)return;                       // 防连点：上一轮面试尚未就绪
@@ -1749,7 +1825,7 @@ $('#ivStart').onclick=async()=>{
   toast('正在准备面试…');
   try{
     // 面试专家 RAG：岗位信息索引 + 面试话术索引，各自召回重排后合并给面试 agent
-    // gaps 只参与岗位信息路检索（围绕待补能力找证据），不进话术路
+    // 检索只按岗位/项目事实，不按补学清单召回，避免把非简历内容变成必问题。
     let ctx=null;
     try{
       // 后端 expert/context 对字段有上限（focus 120 / role 80 / major 80 / stage 60），
@@ -1757,17 +1833,16 @@ $('#ivStart').onclick=async()=>{
       ctx=await api('/api/expert/context',{
         agent:'interview', target_role:role.slice(0,80),
         major:$('#insMajor').value.trim().slice(0,80),
-        skills:parsedSkillNames().slice(0,20),
+        skills:ivSkills,
         experience:(proj||expertContextFromInputs()).slice(0,600),
-        focus:(proj||role).slice(0,120), stage:String(IV.stages[0]||'').slice(0,60),
-        gaps:IV.gaps.slice(0,8), top_k:4});
+        focus:(proj||role).slice(0,120), stage:String(IV.stages[0]||'').slice(0,60), top_k:4});
     }catch(e){toast(ragNotice(e,'面试'))}
     // 检索不可用不阻断出题：fallback 题目仍在，但必须明确告诉用户少了哪路素材。
     IV.ivCtx=ctx;
     IV.jobMats=(ctx&&ctx.job_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
     IV.talkMats=(ctx&&ctx.talk_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
     IV.materials=(ctx&&ctx.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-    $('#ivResult').insertAdjacentHTML('afterbegin','<div class="card" style="font-size:11px;color:var(--gray)">检索：岗位 '+IV.jobMats.length+' 条 / 话术 '+IV.talkMats.length+' 条'+(IV.gaps.length?' · 缺口 '+IV.gaps.length+' 条':'')+(ctx?'':' · 未启用素材检索')+'</div>');
+    $('#ivResult').insertAdjacentHTML('afterbegin','<div class="card" style="font-size:11px;color:var(--gray)">检索：岗位 '+IV.jobMats.length+' 条 / 话术 '+IV.talkMats.length+' 条'+(ctx?'':' · 未启用素材检索')+'</div>');
     // 首题与 RAG 同在锁内生成，期间按钮保持禁用，连点不会起多轮面试
     btn.textContent='② 正在生成首题…';
     await drawIvQuestion(role,proj);
@@ -1786,7 +1861,7 @@ async function drawIvQuestion(role,proj){
       stage:stageName, mode:IV.mode==='pressure'?'pressure':'standard', role:role.slice(0,40),
       project:String(proj||'').slice(0,600),
       last_answer:IV.qa.length?IV.qa[IV.qa.length-1].a.slice(0,200):'',
-      gaps:IV.gaps, materials:IV.materials}});
+      materials:IV.materials}});
     if(d&&d.data&&d.data.question)q=d.data.question;
   }catch(e){}
   ivStage('');
@@ -1827,7 +1902,7 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
       score:Math.max(1,Math.min(5,Number(s&&s.score)||1)),
       why:String((s&&s.why)||'')})).filter(s=>s.dimension).slice(0,4):[];
     // 模型不可用（服务端 503）时仍按同口径生成 scores 保持数据契约，但来源标 local、前端不展示规则分。
-    const scores=rawScores.length?rawScores:ivLocalScores(q,ans,IV.gaps);
+    const scores=rawScores.length?rawScores:ivLocalScores(q,ans);
     const scoreSource=rawScores.length?((fb&&fb.data&&fb.data.score_source)||'model'):'local';
     IV.qa.push({q,a:ans,feedback,tip,scores,score_source:scoreSource});
     const card=qCard||(btn&&btn.closest('.iv-q-card'));
@@ -1869,7 +1944,7 @@ async function finishIv(){
     rows+(summary.weakest?'<div class="dim" style="border:none"><b>最低维度</b>'+esc(summary.weakest)+'</div>':'')+'</div>'+perQ):
     '<div class="dim" style="font-size:11px;color:var(--gray);border:none">本场未获得模型评分：配置线上模型 key 后可查看四维量化评分与汇总。以下建议仅依据你的回答文本。</div>';
   $('#ivResult').insertAdjacentHTML('beforeend','<div class="card"><div class="meta" style="margin-bottom:16px">面试报告</div>'+
-    (IV.gaps.length?'<div class="dim" style="color:var(--acid);border-color:var(--acid)">对照洞察缺口：'+esc(IV.gaps.join('；'))+'</div>':'')+
+    (IV.gaps.length?'<div class="dim" style="color:var(--acid);border-color:var(--acid)">复盘补学方向（不影响出题）：'+esc(IV.gaps.join('；'))+'</div>':'')+
     panel+'<div class="verdict" style="font-size:18px;margin-top:18px">改进建议</div>'+
     advice.map(x=>'<div class="dim"><b>·</b>'+esc(x)+'</div>').join('')+
     '<div class="verdict" style="font-size:18px;margin-top:18px">简历优化锚点</div>'+
@@ -1995,12 +2070,21 @@ function coachRouteIntent(msg,ctx){
   const hit=ws=>ws.some(w=>text.includes(w));
   const stacks=((ctx&&ctx.app_context&&ctx.app_context.stacks)||[]).map(s=>s.name).filter(Boolean);
   const skills=((ctx&&ctx.profile_summary&&ctx.profile_summary.skills)||[]).slice(0,8);
-  let intent='general';
-  if(hit(['文档','官方链接','官方文档','资料','看什么','怎么学','学什么','学习顺序','先学哪']))intent='docs';
-  else if(hit(['岗位要求','jd','职责','技能要求','要什么','招人要求']))intent='job';
-  else if(hit(['这题','刚才回答','刚才面试','面试报告','面试','追问','自我介绍','怎么答','模拟面','回答']))intent='interview';
-  else if(hit(['我的项目','这个项目','我做的那个','项目怎么']))intent='project';
-  return {intent:intent,slots:Array.from(new Set(stacks.concat(skills))).slice(0,12),source:'local-rules'};
+  const docHit=hit(['文档','官方链接','官方文档','资料','看什么','怎么学','学什么','学习顺序','先学哪']);
+  const jobHit=hit(['岗位要求','jd','职责','技能要求','要什么','招人要求',
+    '补学','补什么','该补','学习内容','技能差距','短板','缺什么']);
+  const projHit=hit(['项目改进','项目优化','项目的改进','项目亮点','项目复盘','讲讲项目','说说项目','项目不足','项目问题','简历里的项目','我的项目','这个项目','我做的那个','项目怎么']);
+  const itvHit=hit(['这题','刚才回答','刚才面试','面试报告','面试','追问','自我介绍','怎么答','模拟面','回答','面试环节','表达','控场']);
+  let intent='general',topics=[];
+  if((docHit||jobHit||projHit)&&itvHit){
+    intent='mixed';
+    topics=(docHit?['docs']:[]).concat(jobHit?['job']:[]).concat(projHit?['project']:[]).concat(['interview']);
+  }
+  else if(docHit){intent='docs';topics=['docs']}
+  else if(jobHit){intent='job';topics=['job']}
+  else if(itvHit){intent='interview';topics=['interview']}
+  else if(projHit){intent='project';topics=['project']}
+  return {intent:intent,topics:topics,slots:Array.from(new Set(stacks.concat(skills))).slice(0,12),source:'local-rules'};
 }
 async function coachSay(text,who){
   const log=$('#coachLog');
@@ -2029,19 +2113,26 @@ $('#coachSend').onclick=async()=>{
         project:String(project||'').slice(0,600), experience:String(ctx||'').slice(0,1200), jds:[], top_k:4});
     }catch(e){rag=null;toast(ragNotice(e,'辅导'))}
     coachMats=(rag&&rag.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score}));
+    // 简历片段作为本人事实材料注入专家 agent：岗位 / 面试样本之外，项目面也能被引用与召回
+    const resumeTxt=String(($('#insResume')&&$('#insResume').value)||'').trim();
+    const projTxt=String(project||'').trim();
+    const resumeBits=[];
+    if(resumeTxt&&resumeTxt.length>=4)resumeBits.push('项目/实习经历：'+resumeTxt.slice(0,300));
+    if(projTxt&&projTxt.length>=4&&projTxt!==resumeTxt)resumeBits.push('真实项目：'+projTxt.slice(0,300));
+    if(resumeBits.length)coachMats.unshift({title:'我的简历片段',text:resumeBits.join('；').slice(0,500),kind:'resume',score:1});
     coachDocs=(rag&&Array.isArray(rag.docs)?rag.docs:[]).filter(d=>d&&d.url&&/^https?:\/\//.test(d.url));
     let replied=false;
     try{
       // 优先走个人上下文驱动的辅导 agent（用户自带 LLM / 服务端 qwen）
       const d=await api('/api/llm',{task:'coach',payload:{
         message:msg.slice(0,400), career_context:ctx,
-        intent:route.intent, app_context:COACH_CTX, project:project,
+        intent:route.intent, topics:route.topics, app_context:COACH_CTX, project:project,
         history:coachHist.slice(-6), materials:coachMats, docs:coachDocs}});
       if(d&&d.data&&d.data.answer){
         wait.querySelector('span').textContent=d.data.answer;
         const ev=d.data.trace||{},docs=Array.isArray(d.data.docs)?d.data.docs:[];
         // focus 只在 job / general 的计划类问题出现，其它意图不显示「本周动作」。
-        const acts=(route.intent==='job'||route.intent==='general')?(d.data.focus||[]).filter(Boolean):[];
+        const acts=(route.intent==='job'||route.intent==='general'||route.intent==='mixed')?(d.data.focus||[]).filter(Boolean):[];
         if(acts.length)wait.insertAdjacentHTML('afterend',
           '<div class="card" style="font-size:11px;color:var(--gray)">本周动作：'+esc(acts.join(' · '))+'</div>');
         if(docs.length)wait.insertAdjacentHTML('afterend','<div class="card" style="font-size:11px">'+
@@ -2050,8 +2141,10 @@ $('#coachSend').onclick=async()=>{
             (x.why?'<span style="color:var(--gray)"> · '+esc(x.why)+'</span>':'')+'</div>').join('')+'</div>');
         const evTitles=(d.data.evidence||[]).map(e=>e.title).filter(Boolean);
         if(evTitles.length)wait.insertAdjacentHTML('afterend',
-          '<div class="card" style="font-size:11px;color:var(--gray)">依据：'+esc(evTitles.join('、'))+'</div>');
-        $('#coachMeta').textContent='岗位专家 · '+(d.model||'')+' · '+route.intent+
+          '<div class="card" style="font-size:11px;color:var(--gray)">依据：'+esc(evTitles.join('、'))+
+          (coachMats.some(m=>m.kind==='resume')?'（含你的简历片段）':'')+'</div>');
+        const intentLabel=(route.topics&&route.topics.length>1)?route.topics.join('+'):route.intent;
+        $('#coachMeta').textContent='岗位专家 · '+(d.model||'')+' · '+intentLabel+
           ' · 证据 '+Number(ev.retrieved||coachMats.length)+' 条'+(docs.length?' · 官方入口 '+docs.length:'');
         // 会话回流只存结构化摘要：意图 / 证据标题 / 回答摘要，不存用户原话。
         COACH_CTX.history.push({q:msg.slice(0,80),intent:route.intent,

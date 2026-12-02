@@ -105,8 +105,10 @@ try:
         check(wxd.status_code == 410, "微信 demo/confirm 已下线（410）")
 
         # 7b. 未配置 ADMIN_PASSWORD_HASH 时管理员登录不可用（堵住公网后门）
-        client.post("/api/auth/logout", json={})
-        ad_denied = client.post("/api/auth/admin/login", json={"password": "any-password-value"})
+        # 显式屏蔽本机 key.env 里可能已配置的哈希，避免断言依赖运行环境。
+        with patch("auth.secure_config.secret", side_effect=lambda k: None):
+            client.post("/api/auth/logout", json={})
+            ad_denied = client.post("/api/auth/admin/login", json={"password": "any-password-value"})
         check(ad_denied.status_code == 503, "未配置哈希时管理员登录不可用（503）")
 
         # 8. 管理员独立密码入口（本机 TestClient 演示凭据注入真实哈希）

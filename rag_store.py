@@ -77,6 +77,8 @@ _NORMS: dict[str, float] | None = None
 _TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9+#.\-]{1,23}")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _SENT_SPLIT = re.compile(r"(?<=[。；;！!？?\n])\s*")
+# 条目 / 章节编号行头：中文「一、」「（二）」、阿拉伯「1.」「2、」「10.」等。
+_ITEM_HEAD_RE = re.compile(r"(?:^|[。；;！!？?\n])\s*(?:[一二三四五六七八九十]+[、.]|[（(][一二三四五六七八九十\d]+[)）]|\d+[.、])")
 _BINARY_RE = re.compile(r"data:image/|base64,|<img\b|\\x89PNG|/9j/4A", re.I)
 _BASE64_BLOB_RE = re.compile(r"[A-Za-z0-9+/]{400,}={0,2}")
 
@@ -211,6 +213,18 @@ def _chunks(text: str) -> list[str]:
             p = p[CHUNK_SIZE - CHUNK_OVERLAP:]
         if p:
             pieces.append(p)
+    def _overlap_sentences(prev: str, limit: int) -> str:
+        """取 prev 末尾若干完整句子（<=limit）作为 overlap，保证下一块从句子开头起。"""
+        sents = [s.strip() for s in _SENT_SPLIT.split(prev) if s.strip()]
+        kept: list[str] = []
+        used = 0
+        for s in reversed(sents):
+            if used + len(s) > limit and kept:
+                break
+            kept.insert(0, s)
+            used += len(s) + 1
+        return " ".join(kept)
+
     out: list[str] = []
     cur = ""
     for p in pieces:
@@ -221,12 +235,41 @@ def _chunks(text: str) -> list[str]:
         else:
             if len(cur) >= MIN_CHUNK:
                 out.append(cur)
-                cur = cur[-CHUNK_OVERLAP:] + " " + p
+                # overlap 只保留完整句子，避免下一块从句子中间开始而「没头没尾」。
+                tail = _overlap_sentences(cur, CHUNK_OVERLAP)
+                cur = (tail + " " + p).strip() if tail else p
             else:
                 cur += " " + p
     if len(cur) >= MIN_CHUNK:
         out.append(cur)
     return [c[:CHUNK_SIZE + CHUNK_OVERLAP] for c in out]
+
+
+def snippet_from_start(text: str, max_chars: int = MAX_HIT_CHARS) -> str:
+    """检索出口兜底：把「没头」的片段标成节选，尽量从可读起点起头。
+
+    覆盖三类历史截断：① 开头是孤立标点（. / , / 、）；② 开头是编号（3. / 4、）；
+    ③ 开头很短即遇句末的残句（「或科研级…；」）。词中间截断（如「础能力」）无法可靠
+    补齐前缀，保持原样避免误裁。只改展示文本，不动索引与打分；已带 … 的不重复处理。
+    """
+    s = str(text or "")[:max_chars]
+    if not s or s.startswith("…"):
+        return s
+    # ① 孤立标点开头：剥离并以节选符起头
+    stripped = s.lstrip(" .,，、:;；)）")
+    if len(stripped) < len(s):
+        rest = stripped.lstrip()
+        return "…" + rest[:max_chars] if len(rest) >= 8 else s
+    # ② 编号开头：保留编号但标成节选，提示前面还有内容
+    if re.match(r"[（(]?\d+[.、)）]|[一二三四五六七八九十]+[、.]", s):
+        return "…" + s[:max_chars]
+    # ③ 短残句：开头 24 字内遇句末则改从下一完整句起头
+    head = s[:24]
+    m = re.search(r"[。；;！!？?]", head)
+    if not m or m.end() >= len(head):
+        return s
+    rest = s[m.end():].lstrip()
+    return "…" + rest[:max_chars] if len(rest) >= 12 else s
 
 
 def _ensure_stats(store: dict[str, Any]) -> None:
@@ -383,7 +426,7 @@ def query(q: str, top_k: int = 5) -> dict[str, Any]:
         hits = []
         for score, c in scored[:k]:
             doc = store["docs"].get(c["doc_id"], {})
-            plain = _dec(c["text"]) or "[片段密钥已失效，请重新入库]"
+            plain = snippet_from_start(_dec(c["text"]) or "") or "[片段密钥已失效，请重新入库]"
             rule = sources.GRADE_RULES.get(doc.get("grade", "D"), sources.GRADE_RULES["D"])
             hits.append({
                 "chunk_id": c["id"],

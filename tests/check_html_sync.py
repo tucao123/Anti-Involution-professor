@@ -57,11 +57,47 @@ def main() -> int:
               "app_context:COACH_CTX" in text and "project:project" in text)
         check("辅导按意图渲染官方入口 / 依据且本周动作按意图收敛",
               "d.data.docs" in text and "d.data.evidence" in text and
-              "route.intent==='job'||route.intent==='general'" in text and
+              "route.intent==='job'||route.intent==='general'||route.intent==='mixed'" in text and
               "intent:route.intent" in text and "'intent:msg.slice" not in text)
+        check("辅导复合意图前后端分流一致",
+              "if((docHit||jobHit||projHit)&&itvHit)" in text and
+              "projHit?['project']:[]" in text and
+              "intent='mixed'" in text and
+              "topics:route.topics" in text and
+              "route.topics.join('+')" in text)
+        check("简历片段作为本人材料注入辅导专家并标注来源",
+              "kind:'resume'" in text and "title:'我的简历片段'" in text and
+              "含你的简历片段" in text and "resumeTxt" in text and "projTxt" in text)
         check("学习栈 / 面试报告摘要回流辅导上下文",
               "LR_STACKS=stacks.map" in text and "IV.report=" in text and
               "COACH_CTX.history.push" in text)
+        check("定向学习四组增强接线完整",
+              "function renderLearning()" in text and "lp-progress-fill" in text and
+              "function exportLearningMd()" in text and
+              "function lrToggleKnown(name)" in text and
+              "lp-basis" in text and "s.how" in text and "s.check" in text)
+        check("定向学习无模型时不兜底：失败即明确报错",
+              "function lrLocalStacks" not in text and
+              "function lrLinkFor" not in text and
+              "const LR_OFFICIAL" not in text and
+              "定向学习需要线上大模型" in text and
+              "未配置时不提供本地兜底路径" in text,
+              "假兜底未清除或失败提示缺失")
+        sys.path.insert(0, str(ROOT))
+        import learning_links as _ll
+        check("复合技术名认出主技术，泛化词不编 URL",
+              _ll.link_for("Python 异步编程").startswith("https://docs.python.org/") and
+              _ll.link_for("Spring Cloud 微服务").startswith("https://spring.io/") and
+              _ll.link_for("机器学习") == "",
+              "复合名匹配或空串契约被破坏")
+        check("模拟面试出题与定向学习解耦",
+              "定向学习不会改写模拟面试题目" in text and
+              "学习路径只用于自己补学" in text and
+              "function sendLearningToInterview()" not in text and
+              "IV.focusStacks" not in text and
+              "lr-to-iv" not in text and
+              "gaps:IV.gaps.slice(0,8), top_k:4" not in text and
+              "skills:(IV.focusStacks||[]).slice(0,8)" not in text)
         node = shutil.which("node")
         if node:
             scripts = "\n".join(re.findall(r"<script[^>]*>(.*?)</script>", text, re.S))

@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""面试专家图（核心）：缺口状态 + 双索引 + 四阶段 + 逐题反馈 + 报告 + 断点续跑。
+"""面试专家图（核心）：双索引 + 四阶段 + 逐题反馈 + 报告 + 断点续跑。
 
 前端当前按「每问一次调一次 /api/llm」的模式工作，因此本图提供三个对外入口：
-  run_question(stage, gaps, materials, ...)  → 出题（供 interview_question / 首题）
+  run_question(stage, materials, ...)        → 出题（只看简历/岗位事实，不接 gaps）
   run_feedback(question, answer, gaps, ...)  → 逐题反馈
-  run_report(qa, gaps, ...)                  → 对照缺口的报告
-它们共享同一张状态图与 InMemorySaver（thread_id 断点续跑），gaps 全程在状态里。
+  run_report(qa, gaps, ...)                  → 对照复盘缺口的报告
+它们共享同一张状态图与 InMemorySaver（thread_id 断点续跑）；gaps 只在反馈/报告节点生效。
 
-红线：qa / 回答原文不进 checkpointer（只存阶段与计数）；双索引材料 gaps 只进岗位路。
+红线：qa / 回答原文不进 checkpointer（只存阶段与计数）；出题不接 gaps，双索引材料不按补学清单召回。
 """
 from __future__ import annotations
 
-import json
 import re
 import threading
 import uuid
@@ -171,40 +170,36 @@ def _retrieve_dual(state: InterviewState) -> dict[str, Any]:
     talk = list(state.get("talk_materials") or [])
     trace = list(state.get("trace") or [])
     if not job and not talk:
-        # 只传 gaps 进岗位路检索参数；话术路不接收 gaps（保留隔离）
+        # 检索只按岗位 / 项目事实，不按补学清单召回，避免把非简历内容变成必问题。
         try:
             r = retrieve_interview.invoke({
                 "target_role": str(state.get("role") or ""),
                 "focus": str(state.get("role") or ""),
                 "stage": str(state.get("stage_name") or ""),
-                "gaps_json": json.dumps(state.get("gaps") or [], ensure_ascii=False),
             })
             job = (r or {}).get("job_materials") or []
             talk = (r or {}).get("talk_materials") or []
         except Exception:
             job, talk = [], []
     mats = job + talk
-    trace.append("retrieve_dual: job=%d talk=%d (gaps only job)" % (len(job), len(talk)))
+    trace.append("retrieve_dual: job=%d talk=%d (no gaps in question path)" % (len(job), len(talk)))
     return {"job_materials": job, "talk_materials": talk, "materials": mats, "trace": trace}
 
 
 def _gen_question(state: InterviewState, connection, project: str = "") -> dict[str, Any]:
     task = "interview_question"
     stage = int(state.get("stage") or 0)
-    # 缺口规则：项目追问/压力面强制从 gaps 挑一项（复用现有 prompt 规则）
+    # 出题只看真实项目 / 岗位材料；补学缺口不进本节点（反馈 / 报告才可对照）。
     hints = ""
-    if stage in (1, 2) and state.get("gaps"):
-        hints = "必须围绕以下补学缺口之一发问（不照念、不说成用户已会）：" + "；".join(state["gaps"][:4]) + "。"
-    # 解析带入的项目即用户真实项目：项目追问阶段优先围绕它，缺口作为追问切口。
     if project and stage in (0, 1):
-        hints += "用户真实项目：%s。围绕其技术栈 / 动作 / 结果发问，不得当成外部素材或当成用户没做过。" % project[:600]
+        hints = "用户真实项目：%s。围绕其技术栈 / 动作 / 结果发问，不得当成外部素材或当成用户没做过。" % project[:600]
     payload = {
         "stage": STAGES[stage] if 0 <= stage < len(STAGES) else STAGES[0],
         "mode": state.get("mode") or "standard",
         "role": str(state.get("role") or "")[:40],
         "project": project[:600],
         "last_answer": str(state.get("last_answer") or "")[:200],
-        "gaps": list(state.get("gaps") or []),
+        "gaps": [],
         "materials": list(state.get("materials") or []),
         "_hints": hints,
     }
@@ -217,7 +212,6 @@ def _local_scores(state: InterviewState) -> list[dict[str, Any]]:
     这是「规则评分」不是模型评价，score_source 会标成 local，前端如实展示来源。
     """
     answer = str(state.get("answer") or "")
-    gaps = [str(x).strip() for x in (state.get("gaps") or []) if str(x).strip()][:4]
     n = len(answer)
     has_stage = bool(re.search(r"首先|其次|然后|最后|背景|动作|结果|因为|所以|当时|后来", answer))
     has_result = bool(re.search(r"\d|%|结果|提升|完成|产出|指标|数据", answer))
@@ -230,10 +224,9 @@ def _local_scores(state: InterviewState) -> list[dict[str, Any]]:
         "证据支撑": (1 + (2 if has_result else 0) + (1 if re.search(r"\d", answer) else 0)
                     + (1 if n >= 100 else 0),
                   "%s" % ("含结果/数据线索" if has_result else "未给可核对的结果或数据")),
-        "岗位匹配": (2 + (1 if any(g[:4] in answer for g in gaps) else 0)
-                    + (1 if any(t in answer for t in q_tokens) else 0) + (1 if n >= 60 else 0),
-                  "%s" % ("回应了题目与缺口" if any(g[:4] in answer for g in gaps)
-                          else "未扣住题目或补学缺口")),
+        "岗位匹配": (2 + (1 if any(t in answer for t in q_tokens) else 0) + (1 if n >= 60 else 0),
+                  "%s" % ("回应了题目线索" if any(t in answer for t in q_tokens)
+                          else "未扣住题目")),
         "表达清晰": (2 + (1 if 20 <= n <= 400 else 0) + (1 if sentences >= 2 else 0)
                     + (1 if not re.search(r"(嗯|那个|就是){3,}", answer) else 0),
                   "%d 句，%s" % (sentences, "表述可再收束" if sentences < 2 else "层次基本清楚")),
@@ -435,11 +428,11 @@ def run_question(role: str, stage: int = 0, mode: str = "standard", gaps: list |
                  job_materials: list | None = None, talk_materials: list | None = None,
                  last_answer: str = "", project: str = "", connection=None,
                  thread_id: str | None = None) -> dict[str, Any]:
-    """出题：首题或逐题（stage 0..3）。gaps 进状态，仅项目追问/压力面用于发问。
+    """出题：首题或逐题（stage 0..3）。gaps 仅为兼容旧调用保留，不进状态、不影响出题。
     project 为解析/自填的真实项目，作为闭包参数注入生成节点，不进 checkpointer。"""
     return _run("question", {
         "task": "interview_question", "role": role, "stage": int(stage), "mode": mode,
-        "gaps": list(gaps or []), "job_materials": list(job_materials or []),
+        "gaps": [], "job_materials": list(job_materials or []),
         "talk_materials": list(talk_materials or []), "last_answer": str(last_answer or "")[:200],
         "stage_name": STAGES[int(stage)] if 0 <= int(stage) < len(STAGES) else STAGES[0],
         "trace": [],
@@ -476,8 +469,8 @@ def run_report(role: str, qa: list | None = None, gaps: list | None = None,
 def status() -> dict[str, Any]:
     return {"ok": True, "framework": "langgraph",
             "stages": list(STAGES), "checkpointer": "InMemorySaver",
-            "gap_link": "项目追问/压力面从 gaps 挑项；反馈/报告对照",
-            "dual_index": "岗位路 + 话术路；gaps 只进岗位路",
+            "gap_link": "出题不接 gaps；反馈/报告仅作复盘对照",
+            "dual_index": "岗位路 + 话术路；出题不按 gaps 检索",
             "score_dimensions": list(DIMENSIONS),
             "score_source": "模型四维打分；缺失时由服务端本地规则补齐并标注 local",
             "raw_text_persisted": False}

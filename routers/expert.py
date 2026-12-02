@@ -66,9 +66,10 @@ def expert_context(req: ExpertContextRequest, request: Request):
     }
     try:
         if req.agent == "interview":
+            # 面试检索只按岗位 / 项目事实召回；补学缺口不进出题证据链。
             result = mod.for_interview(payload, top_k=req.top_k,
                                        focus=req.focus, stage=req.stage,
-                                       gaps=req.gaps)
+                                       gaps=[])
             scene = "interview"
         elif req.agent == "coach" and req.intent == "docs":
             # 官方文档路：learning_doc 索引 + 固定链接表双保险；stacks 只作查询扩展。
@@ -80,6 +81,12 @@ def expert_context(req: ExpertContextRequest, request: Request):
             result = mod.for_interview(payload, top_k=req.top_k,
                                        focus=req.focus, gaps=req.gaps)
             scene = "coach/interview"
+        elif req.agent == "coach" and req.intent == "mixed":
+            # 补学 + 面试技巧的复合问题：两路证据都要给，不能只剩话术。
+            result = mod.for_coach_mixed(payload, top_k=req.top_k,
+                                         focus=req.focus or req.project[:120],
+                                         gaps=req.gaps)
+            scene = "coach/mixed"
         elif req.agent == "coach":
             # project 只进查询、不建用户索引；与其它岗位类意图共用岗位路。
             focus = "、".join(x for x in (req.project[:120], req.focus) if x)

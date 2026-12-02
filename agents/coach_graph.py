@@ -29,7 +29,7 @@ MAX_RETRIEVE_ROUNDS = 2
 _TTL_SECONDS = 1800
 _LOCK = threading.Lock()
 _THREADS: dict[str, dict[str, Any]] = {}
-ROUTE_INTENTS = ("docs", "job", "interview", "project", "general")
+ROUTE_INTENTS = ("docs", "job", "interview", "project", "general", "mixed")
 
 # 证据不足时的固定话术：先说明边界，再追问一项具体问题。
 NO_EVIDENCE_REPLY = (
@@ -54,8 +54,9 @@ def _intent_node(state: CoachState) -> dict[str, Any]:
         # 旧规则产生的 plan / greet / skill_gap 等仍保留为 general，避免路由外意图进检索分支。
         intent = "general"
     trace = list(state.get("trace") or [])
-    trace.append("intent: %s · slots=%d · pii_redacted=%s" % (
-        intent, len(detail.get("slots") or []), detail.get("pii_redacted", 0)))
+    topics = list(detail.get("topics") or [intent])
+    trace.append("intent: %s · topics=%s · slots=%d · pii_redacted=%s" % (
+        intent, "+".join(topics), len(detail.get("slots") or []), detail.get("pii_redacted", 0)))
     return {"intent": intent, "intent_detail": detail,
             "slots": list(detail.get("slots") or []), "trace": trace}
 
@@ -93,7 +94,23 @@ def _retrieve_node(state: CoachState) -> dict[str, Any]:
         if not docs:
             docs = learning_links.links_for(slots)
 
-    if not mats and intent in ("interview",):
+    # 复合/项目意图也要给官方入口：按 slots + 用户技术栈查固定表，只给真实命中的入口。
+    if intent in ("mixed", "project", "job") and not docs:
+        link_names = list(slots) + [
+            str(s.get("name", ""))[:40] for s in (app.get("stacks") or []) if isinstance(s, dict)]
+        docs = learning_links.links_for([n for n in link_names if n][:12])
+        trace.append("retrieve links: 固定表 %d 条（%s）" % (len(docs), intent))
+
+    if not mats and intent == "mixed":
+        try:
+            gaps = [str(x) for x in (app.get("gaps") or [])][:8]
+            r = hybrid.for_coach_mixed(payload, top_k=4,
+                                       focus=str(state.get("message") or "")[:120], gaps=gaps)
+            mats = (r or {}).get("materials") or []
+            trace.append("retrieve mixed: 岗位补学 + 面试话术 %d 条" % len(mats))
+        except Exception:
+            mats = []
+    elif not mats and intent in ("interview",):
         try:
             gaps = [str(x) for x in (app.get("gaps") or [])][:8]
             r = retrieve_interview.invoke({
@@ -148,6 +165,7 @@ def _answer_node(state: CoachState, connection) -> dict[str, Any]:
         "message": str(state.get("message") or "")[:400],
         "career_context": str(state.get("career_context") or ""),
         "intent": str(state.get("intent") or "general"),
+        "topics": list((state.get("intent_detail") or {}).get("topics") or []),
         "slots": list(state.get("slots") or []),
         "app_context": dict(state.get("app_context") or {}),
         "project": str(state.get("project") or "")[:600],
@@ -203,13 +221,13 @@ def _validate_node(state: CoachState) -> dict[str, Any]:
         clean["evidence"] = [e for e in (clean.get("evidence") or [])
                              if e.get("title") in titles][:8]
 
-        # 3. focus 只在 job / general 的计划类问题出现。
-        if intent not in ("job", "general"):
+        # 3. focus 只在 job / general / mixed 的计划类问题出现。
+        if intent not in ("job", "general", "mixed"):
             clean["focus"] = []
 
         # 4. answer 不复述样本数值；证据不足给固定话术并追问一项。
         answer = _scrub_answer(clean.get("answer") or "")
-        need_evidence = intent in ("docs", "job", "interview", "project")
+        need_evidence = intent in ("docs", "job", "interview", "project", "mixed")
         if need_evidence and not mats and not docs:
             answer = NO_EVIDENCE_REPLY
             trace.append("gate: 证据不足 → 固定话术并追问")

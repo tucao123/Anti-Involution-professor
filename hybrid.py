@@ -377,7 +377,8 @@ def _retrieve(payload: dict[str, Any], top_k: int, scene: str,
     rows = _rerank_rows(rows, all_terms, weights, fetch, rerank_note)[:k]
     materials = [{
         "title": r["title"],
-        "text": r["text"],
+        # 稀疏 / 稠密两路统一规整片段开头：历史 chunk 可能从句子中间截断而读不懂。
+        "text": rag_store.snippet_from_start(r["text"]),
         "source": r["source_id"],
         "attribution": r["attribution"],
         "grade": r["grade"],
@@ -431,8 +432,8 @@ def for_interview(payload: dict[str, Any], top_k: int = 6, focus: str = "",
                   stage: str = "", gaps: list[str] | None = None) -> dict[str, Any]:
     """面试专家 RAG：岗位信息索引 + 面试话术索引，两路各自召回重排后合并为上下文。
 
-    gaps 为洞察对齐产出的补学缺口短句：只参与岗位信息路检索（围绕待补能力找岗位证据），
-    不进话术路，避免技术词稀释话术意图。缺口同时随返回值上送前端展示"围绕哪些缺口在问"。
+    gaps 为可选补学缺口短句；面试出题链路不再传入，检索只按岗位 / 项目事实召回。
+    保留该参数只为兼容 AI 辅导等非出题场景；本函数仍保证缺口不进话术路。
     """
     gap_list = [str(g).strip()[:80] for g in (gaps or []) if str(g).strip()][:8]
     job_ctx = _retrieve(payload, top_k, "interview_expert/job", JOB_KIND,
@@ -470,6 +471,45 @@ def for_interview(payload: dict[str, Any], top_k: int = 6, focus: str = "",
             },
         },
         "disclaimer": "片段是脱敏后的公开样本，供面试专家组织追问与反馈；"
+                      "不预测录用结果，不代表公司真实面试标准。",
+    }
+
+
+def for_coach_mixed(payload: dict[str, Any], top_k: int = 6, focus: str = "",
+                    gaps: list[str] | None = None) -> dict[str, Any]:
+    """AI 辅导复合意图：岗位补学证据 + 面试话术双路合并，去重后一并返回。
+
+    典型问法是「给我项目补学的内容以及面试技巧」：单一 interview 路由只会拿到话术，
+    答成面试话术而漏掉补学内容。这里保留两路来源，后续提示词要求两部分都覆盖。
+    """
+    job = for_expert(payload, top_k=top_k, focus=focus, scene="coach")
+    interview = for_interview(payload, top_k=top_k, focus=focus, gaps=gaps)
+    seen: set[tuple[str, str]] = set()
+    merged: list[dict[str, Any]] = []
+    for item in list(job.get("materials") or []) + list(interview.get("materials") or []):
+        if not isinstance(item, dict):
+            continue
+        key = (str(item.get("title") or ""), str(item.get("source") or ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    return {
+        "ok": True,
+        "agent": "coach/mixed",
+        "materials": merged,
+        "job_materials": list(job.get("materials") or []),
+        "talk_materials": list(interview.get("talk_materials") or []),
+        "count": len(merged),
+        "docs": [],
+        "trace": {
+            "scene": "coach/mixed",
+            "routes": ["job", "interview"],
+            "job_trace": job.get("trace") or {},
+            "interview_trace": interview.get("trace") or {},
+            "data_policy": DATA_POLICY_NOTE,
+        },
+        "disclaimer": "片段是脱敏后的公开样本，仅供补学方向与面试表达结构参考；"
                       "不预测录用结果，不代表公司真实面试标准。",
     }
 
