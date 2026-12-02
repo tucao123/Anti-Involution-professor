@@ -277,6 +277,71 @@ def main():
     up.clear(test_sub)
     ok("画像可清除", up.public_view(test_sub)["profile"]["learning"]["plan"] == [])
 
+    # ---- 面试四维量化评分与四题汇总（新增契约） ----
+    import llm as _llm
+    dims = tuple(_llm.INTERVIEW_DIMENSIONS)
+    ok("四维评分维度固定", dims == ("结构逻辑", "证据支撑", "岗位匹配", "表达清晰"), str(dims))
+
+    orig_sc = iv.structured_call
+    iv.structured_call = lambda task, sp, ins, payload, connection=None: {
+        "ok": True, "data": {"feedback": "具体反馈", "tip": "下一步动作"},
+        "model": "test", "provider": "server"}
+    fb = iv.run_feedback("讲讲你的项目",
+                         "我做了数据分析，用 SQL 汇总了订单并产出看板，先梳理需求再落地。",
+                         gaps=["SQL"])
+    iv.structured_call = orig_sc
+    fdata = fb.get("data") or {}
+    fscores = fdata.get("scores") or []
+    ok("模型未给分也补齐四维", len(fscores) == 4 and
+       [x.get("dimension") for x in fscores] == list(dims), str(fscores))
+    ok("本地补分标注来源", fdata.get("score_source") == "local", str(fdata.get("score_source")))
+    ok("分数在 1–5 且附依据",
+       all(1 <= int(x["score"]) <= 5 and len(str(x.get("why") or "")) >= 2 for x in fscores),
+       str(fscores))
+
+    model_scores = [{"dimension": d, "score": 4, "why": "模型给分依据"} for d in dims]
+    iv.structured_call = lambda task, sp, ins, payload, connection=None: {
+        "ok": True, "data": {"feedback": "具体反馈", "tip": "下一步动作",
+                             "scores": model_scores, "score_source": "model"},
+        "model": "test", "provider": "server"}
+    fb2 = iv.run_feedback("讲讲你的项目", "我做了数据分析，用 SQL 汇总订单并产出看板。")
+    iv.structured_call = orig_sc
+    ok("模型给分优先不被覆盖",
+       all(x["score"] == 4 for x in ((fb2.get("data") or {}).get("scores") or [])) and
+       (fb2.get("data") or {}).get("score_source") == "model", str(fb2.get("data")))
+
+    qa = []
+    for i in range(4):
+        qa.append({"q": "第%d题" % (i + 1), "a": "我的回答%d" % i,
+                   "score_source": "model",
+                   "scores": [{"dimension": d, "score": v, "why": "依据"}
+                              for d, v in zip(dims, (4, 3, 3, 1))]})
+    ok("四题汇总算总分与最低维度",
+       iv.summarize_scores(qa)["overall"] == 2.75 and
+       iv.summarize_scores(qa)["weakest"] == "表达清晰" and
+       iv.summarize_scores(qa)["turns"] == 4, str(iv.summarize_scores(qa)))
+
+    local_qa = [dict(x, score_source="local") for x in qa]
+    lsum = iv.summarize_scores(local_qa)
+    ok("本地规则分不进汇总",
+       lsum["turns"] == 0 and lsum["overall"] == 0 and lsum["source"] == "local", str(lsum))
+
+    import llm
+    fb_prompt = llm.TASKS["answer_feedback"]
+    ok("四维提示词含逐档评分锚点",
+       all(k in fb_prompt for k in ("结构逻辑：5=", "证据支撑：5=", "岗位匹配：5=",
+                                   "表达清晰：5=", "2 分和 4 分取相邻两档之间")),
+       "answer_feedback 提示词缺少逐档锚点")
+
+    iv.structured_call = lambda task, sp, ins, payload, connection=None: {
+        "ok": True, "data": {"advice": ["对应最低维度补一条证据"], "anchors": ["补一项可核对结果"]},
+        "model": "test", "provider": "server"}
+    report = iv.run_report("数据分析师", qa=qa)
+    iv.structured_call = orig_sc
+    summary = (report.get("data") or {}).get("score_summary") or {}
+    ok("报告响应带服务端汇总", summary.get("turns") == 4 and len(summary.get("dimensions") or []) == 4,
+       str(summary))
+
     print("\n%d PASS / %d FAIL" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1
 

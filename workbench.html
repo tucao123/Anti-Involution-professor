@@ -234,6 +234,17 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
 .card.dark .consent{color:#b8b8b0}
 .card.dark .consent b{color:#f5f5f1}
 .card.dark input[type=checkbox]{accent-color:var(--acid)}
+/* 深色卡片内的按钮：默认按钮族是「深字/深边」为白底设计，放黑底上会融掉。
+   统一改成浅字；幽灵按钮补浅描边；填充按钮补一圈描边勾出形状。
+   iv-mode 没有配色类，需单独给浅字和描边，否则浏览器默认浅底会吃掉文字。 */
+.card.dark .btn{color:#f4f4ef}
+.card.dark .btn-ghost{border-color:rgba(255,255,255,.55)}
+.card.dark .btn-ghost:hover{background:#f4f4ef;color:#111;border-color:#f4f4ef}
+.card.dark .btn-ink,.card.dark .btn-acid{border:1px solid rgba(255,255,255,.35)}
+.card.dark .btn-ink:hover,.card.dark .btn-acid:hover{color:var(--acid-ink)}
+/* 面试模式按钮：初始态靠 .on 区分配色；点击后 JS inline 色覆盖，与此保持一致 */
+.card.dark .iv-mode{background:transparent;color:#f4f4ef;border:1px solid rgba(255,255,255,.42)}
+.card.dark .iv-mode.on{background:var(--acid);color:var(--acid-ink);border-color:var(--acid)}
 
 /* 模型模式滑动框：左=本机（主题色），右=线上（警示橙），颜色随模式改变 */
 .rp-mode-row{display:flex;gap:16px;justify-content:space-between;align-items:center;flex-wrap:wrap}
@@ -331,6 +342,17 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
 .dim{font-size:12px;line-height:1.7;padding:10px 0;border-top:1px dashed var(--line)}
 .dim b{display:inline-block;width:76px;font-weight:900}
 .quote{border-left:2px solid var(--acid);padding-left:14px;font-size:12px;color:var(--gray);line-height:1.7;margin:10px 0 16px}
+/* 面试四维评分：逐题细项 + 四题汇总（分数来自服务端校验后的 scores） */
+.iv-score-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 4px}
+.iv-score-cell{border:1px solid var(--line);padding:9px 11px;font-size:11px;line-height:1.6}
+.iv-score-cell b{display:inline-block;font-weight:900;color:var(--acid-ink);background:var(--acid);padding:1px 6px;margin-right:6px}
+.iv-score-cell span{color:var(--gray)}
+.iv-summary{border:1px solid var(--ink);padding:16px;margin:16px 0}
+.iv-summary-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.iv-summary-head strong{font-size:26px;font-weight:900}
+.iv-summary-row{display:grid;grid-template-columns:76px 1fr 44px;gap:10px;align-items:center;margin-top:10px;font-size:11px}
+.iv-bar{display:block;height:6px;background:var(--line-2)}
+.iv-bar>i{display:block;height:100%;background:var(--acid)}
 
 /* 看板 */
 .board{width:100%;border-collapse:collapse;font-size:12px}
@@ -974,6 +996,45 @@ function ivStage(text){
   const old=$('#ivStage');if(old)old.remove();
   if(text)$('#ivResult').insertAdjacentHTML('beforeend','<div class="card dim" id="ivStage">'+esc(text)+'</div>');
 }
+// 四题汇总的本地兜底：只统计模型评分（score_source=model），规则分不进汇总。
+function ivSummary(qa){
+  const dims=['结构逻辑','证据支撑','岗位匹配','表达清晰'],buckets={};
+  dims.forEach(d=>{buckets[d]=[]});
+  const list=(qa||[]).filter(x=>x&&(x.score_source||'model')==='model'&&((x.scores)||[]).length);
+  list.forEach(x=>(x.scores||[]).forEach(s=>{
+    const d=String((s&&s.dimension)||''),v=Number(s&&s.score);
+    if(buckets[d]&&Number.isFinite(v))buckets[d].push(Math.max(1,Math.min(5,v)));
+  }));
+  const rows=dims.filter(d=>buckets[d].length).map(d=>({dimension:d,
+    average:Math.round(buckets[d].reduce((a,b)=>a+b,0)/buckets[d].length*100)/100,
+    count:buckets[d].length}));
+  const overall=rows.length?Math.round(rows.reduce((a,b)=>a+b.average,0)/rows.length*100)/100:0;
+  const weakest=rows.length?rows.slice().sort((a,b)=>a.average-b.average)[0].dimension:'';
+  const all=(qa||[]).filter(x=>x&&((x.scores)||[]).length);
+  const srcs=new Set(all.map(x=>x.score_source||'model'));
+  const source=srcs.size===0?'local':(srcs.size===1?[...srcs][0]:'mixed');
+  return {turns:list.length,dimensions:rows,overall:overall,weakest:weakest,source:source};
+}
+// 离线兜底评分（服务端返回 503 时用）：只保留数据契约，来源标 local，前端不展示规则分。
+function ivLocalScores(q,a,gaps){
+  const t=String(a||''),n=t.length;
+  const stage=/首先|其次|然后|最后|背景|动作|结果|因为|所以|当时|后来/.test(t);
+  const result=/\d|%|结果|提升|完成|产出|指标|数据/.test(t);
+  const sentences=(t.match(/[。！？!?]/g)||[]).length;
+  const gs=(gaps||[]).slice(0,4).filter(Boolean).map(x=>String(x).slice(0,4));
+  const qt=(String(q||'').match(/[\u4e00-\u9fff]{2,4}/g)||[]).slice(0,12);
+  const mk=(dim,v,why)=>({dimension:dim,score:Math.max(1,Math.min(5,v)),why:'本地规则：'+why});
+  return [
+    mk('结构逻辑',2+(n>=40?1:0)+(stage?1:0)+(n>=80&&sentences>=2?1:0),
+       n+' 字，'+(stage?'有阶段词但结果交代偏弱':'缺结构层次')),
+    mk('证据支撑',1+(result?2:0)+(/\d/.test(t)?1:0)+(n>=100?1:0),
+       result?'含结果/数据线索':'未给可核对的结果或数据'),
+    mk('岗位匹配',2+(gs.some(g=>t.includes(g))?1:0)+(qt.some(x=>t.includes(x))?1:0)+(n>=60?1:0),
+       gs.some(g=>t.includes(g))?'回应了补学缺口':'未扣住题目或补学缺口'),
+    mk('表达清晰',2+(n>=20&&n<=400?1:0)+(sentences>=2?1:0)+(!/(嗯|那个|就是){3,}/.test(t)?1:0),
+       sentences>=2?'层次基本清楚':'表述可再收束')
+  ];
+}
 // 检索降级必须让用户知道少了什么：未登录是「功能未启用」，其它才是「本次失败」。
 function ragNotice(e,scope){
   const code=(e&&e.code)||'';
@@ -996,12 +1057,16 @@ function applyView(id){
 }
 function go(id){
   if(animating||!(ORDER.includes(id)||EXTRA.includes(id))||id===view)return;
-  const expected=location.hash.slice(1)||view;  // 记下点击时的 hash，期间若被前进/后退改写则放弃本次动画渲染
+  const expected=location.hash.slice(1);  // 空 hash 必须如实记录：用 ||view 兜底会让首次点击被竞态守卫误判为「已导航」而直接放弃
   if(!$('#overlay').classList.contains('on')){animating=true;$('#overlay').classList.add('on');}
   const finish=()=>{$('#overlay').classList.remove('on');setTimeout(()=>animating=false,500)};
+  // 兜底：任何未预料的路径若漏掉 finish，3 秒后强制收起遮罩，避免永久黑屏卡死（remove/解锁均幂等）
+  setTimeout(()=>{$('#overlay').classList.remove('on');animating=false},3000);
   setTimeout(()=>{
     const now=location.hash.slice(1);
-    if(now!==expected&&now!==id)return;  // 用户在动画中导航过，交给 hashchange 处理
+    // 用户在动画中导航过：放弃本次渲染，但必须自己收起遮罩并解锁，
+    // 否则 hashchange 可能因 id===view 提前 return，导致两层都不清理、遮罩永久卡死。
+    if(now!==expected&&now!==id){finish();return;}
     try{applyView(id);if(location.hash.slice(1)!==id)location.hash=id}
     catch(err){console.error('[go] render failed:',err);toast('页面渲染出错，已恢复')}
     setTimeout(finish,90)},450);
@@ -1009,8 +1074,9 @@ function go(id){
 // 浏览器前进/后退：hash 是视图的唯一来源，直接渲染（跳过切换动画，避免被 animating 吞掉）
 window.addEventListener('hashchange',()=>{
   const id=location.hash.slice(1);
-  if(!(ORDER.includes(id)||EXTRA.includes(id))||id===view)return;
+  // 无论是否有效导航，都先收起可能残留的遮罩并解锁，防止黑屏卡死
   animating=false;$('#overlay').classList.remove('on');
+  if(!(ORDER.includes(id)||EXTRA.includes(id))||id===view)return;
   try{applyView(id)}catch(err){console.error('[hashchange] render failed:',err);toast('页面渲染出错，已恢复')}
 });
 document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)go(g.dataset.go)});
@@ -1213,11 +1279,11 @@ $('#insRun').onclick=async()=>{
     let rag=null;
     try{
       rag=await api('/api/insight/context',{
-        target_role:$('#insTargetRole').value.trim(),
-        major,
-        skills:(parsedSkills.length?parsedSkills:quad.slice(0,10).map(x=>x.n)),
-        experience:$('#insResume').value.trim(),
-        jds:jds.map(x=>x.text),
+        target_role:$('#insTargetRole').value.trim().slice(0,80),
+        major:major.slice(0,80),
+        skills:(parsedSkills.length?parsedSkills:quad.slice(0,20).map(x=>x.n)).slice(0,20).map(x=>String(x).slice(0,80)),
+        experience:$('#insResume').value.trim().slice(0,1200),
+        jds:jds.map(x=>x.text).slice(0,5).map(x=>x.slice(0,2000)),
         top_k:6
       });
     }catch(e){rag=null;toast(ragNotice(e,'洞察'))}
@@ -1601,9 +1667,10 @@ $('#lrGen').onclick=async()=>{
     if(!mats.length){
       try{
         const ctx=await api('/api/expert/context',{agent:'insight',target_role:goal.slice(0,80),
-          major:(INSIGHT&&INSIGHT.major)||$('#insMajor').value.trim(),
-          skills:((INSIGHT&&INSIGHT.skills)||parsedSkillNames()).join(','),
-          experience:$('#insResume').value.trim(), focus:gaps.slice(0,3).join('、'), top_k:4});
+          major:String((INSIGHT&&INSIGHT.major)||$('#insMajor').value.trim()||'').slice(0,80),
+          skills:(Array.isArray(INSIGHT&&INSIGHT.skills)?INSIGHT.skills:parsedSkillNames())
+            .map(x=>String((x&&x.name)||x||'').trim()).filter(Boolean).slice(0,20),
+          experience:$('#insResume').value.trim().slice(0,1200), focus:gaps.slice(0,3).join('、').slice(0,120), top_k:4});
         mats=(ctx.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
       }catch(e){mats=[];toast(ragNotice(e,'学习'))}
     }
@@ -1685,12 +1752,15 @@ $('#ivStart').onclick=async()=>{
     // gaps 只参与岗位信息路检索（围绕待补能力找证据），不进话术路
     let ctx=null;
     try{
+      // 后端 expert/context 对字段有上限（focus 120 / role 80 / major 80 / stage 60），
+      // 项目框常直接粘贴整段经历，必须在这里截断，否则请求会被 400 拒绝并误报「素材检索失败」。
       ctx=await api('/api/expert/context',{
-        agent:'interview', target_role:role,
-        major:$('#insMajor').value.trim(),
-        skills:parsedSkillNames(),
+        agent:'interview', target_role:role.slice(0,80),
+        major:$('#insMajor').value.trim().slice(0,80),
+        skills:parsedSkillNames().slice(0,20),
         experience:(proj||expertContextFromInputs()).slice(0,600),
-        focus:proj||role, stage:IV.stages[0], gaps:IV.gaps, top_k:4});
+        focus:(proj||role).slice(0,120), stage:String(IV.stages[0]||'').slice(0,60),
+        gaps:IV.gaps.slice(0,8), top_k:4});
     }catch(e){toast(ragNotice(e,'面试'))}
     // 检索不可用不阻断出题：fallback 题目仍在，但必须明确告诉用户少了哪路素材。
     IV.ivCtx=ctx;
@@ -1751,11 +1821,22 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
     }catch(e){fb=null}
     const feedback=fb&&fb.data?fb.data.feedback:'已记录。这句话还缺一个你自己做出的结果，补上才站得住。';
     const tip=fb&&fb.data?fb.data.tip:'下一题试着说清你当时的判断依据。';
-    IV.qa.push({q,a:ans,feedback,tip});
+    // 四维分数以服务端校验后的 scores 为准；来源 local 表示模型未给分、由本地规则补齐。
+    const rawScores=Array.isArray(fb&&fb.data&&fb.data.scores)?fb.data.scores.map(s=>({
+      dimension:String((s&&s.dimension)||''),
+      score:Math.max(1,Math.min(5,Number(s&&s.score)||1)),
+      why:String((s&&s.why)||'')})).filter(s=>s.dimension).slice(0,4):[];
+    // 模型不可用（服务端 503）时仍按同口径生成 scores 保持数据契约，但来源标 local、前端不展示规则分。
+    const scores=rawScores.length?rawScores:ivLocalScores(q,ans,IV.gaps);
+    const scoreSource=rawScores.length?((fb&&fb.data&&fb.data.score_source)||'model'):'local';
+    IV.qa.push({q,a:ans,feedback,tip,scores,score_source:scoreSource});
     const card=qCard||(btn&&btn.closest('.iv-q-card'));
     if(card)card.insertAdjacentHTML('afterend','<div class="card"><div class="meta" style="margin-bottom:10px">逐题反馈</div>'+
       '<div class="quote">“'+esc(ans.slice(0,120))+'”</div>'+
-      '<div class="dim"><b>反馈</b>'+esc(feedback)+'</div><div class="dim"><b>下一步</b>'+esc(tip)+'</div></div>');
+      '<div class="dim"><b>反馈</b>'+esc(feedback)+'</div><div class="dim"><b>下一步</b>'+esc(tip)+'</div>'+
+      (scores.length&&scoreSource==='model'?'<div class="iv-score-grid">'+scores.map(s=>'<div class="iv-score-cell"><b>'+esc(s.dimension)+' '+s.score+'/5</b><span>'+esc(s.why)+'</span></div>').join('')+'</div>'+
+        '<div class="dim" style="font-size:10px;color:var(--gray);border:none">评分来源：模型四维评分</div>':
+        '<div class="dim" style="font-size:11px;color:var(--gray);border:none">本题未获得模型评分：配置线上模型 key 后可查看四维量化评分。</div>')+'</div>');
     // 自动下滑到刚生成的反馈内容（afterend 插入，紧邻的下一个兄弟即新反馈卡）
     const fbEl=card&&card.nextElementSibling;
     if(fbEl&&fbEl.scrollIntoView)fbEl.scrollIntoView({behavior:'smooth',block:'center'});
@@ -1773,15 +1854,23 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
 async function finishIv(){
   ivStage('正在生成面试报告（4 题已答完）…');
   let report=null;
-  try{report=await api('/api/llm',{task:'report',payload:{role:($('#ivRole').value.trim()||'目标岗位').slice(0,80),project:String($('#ivProj').value||'').trim().slice(0,600),turns:IV.qa.length,mode:IV.mode,gaps:IV.gaps,materials:IV.materials}})}catch(e){report=null}
+  try{report=await api('/api/llm',{task:'report',payload:{role:($('#ivRole').value.trim()||'目标岗位').slice(0,80),project:String($('#ivProj').value||'').trim().slice(0,600),turns:IV.qa.length,mode:IV.mode,gaps:IV.gaps,materials:IV.materials,
+    qa:IV.qa.map(x=>({q:String(x.q||'').slice(0,120),a:String(x.a||'').slice(0,120),scores:x.scores||[],score_source:x.score_source||'model'}))}})}catch(e){report=null}
   ivStage('');
   const advice=report&&report.data?report.data.advice:['结构：每题按背景→动作→结果三段讲。','证据：给一个可核对的产出或指标。','复盘：准备一条你主动收敛范围的判断。'];
   const anchors=report&&report.data?report.data.anchors:['把「负责数据分析」改成「用 SQL 汇总三个月订单，输出区域看板」。'];
   IV.report={advice:advice.slice(0,6),anchors:anchors.slice(0,5),at:Date.now()};
-  const bars=IV.qa.map((x,i)=>'<div class="dim"><b>第 '+(i+1)+' 题</b>结构 '+Math.min(5,3+(x.a.length>60?1:0))+'/5 · 证据 '+Math.min(5,2+(/\d|%|结果|提升|完成/.test(x.a)?2:0))+'/5</div>').join('');
+  // 汇总优先用服务端按校验后 scores 算出的结果，报告接口失败时本地兜底再算一次。
+  const summary=report&&report.data&&report.data.score_summary?report.data.score_summary:ivSummary(IV.qa);
+  const hasModelScore=(Number(summary.overall)>0)&&(Number(summary.turns)>0)&&(summary.source!=='local');
+  const rows=hasModelScore?(summary.dimensions||[]).map(x=>'<div class="iv-summary-row"><span>'+esc(x.dimension)+'</span><span class="iv-bar"><i style="width:'+Math.max(0,Math.min(100,Number(x.average||0)/5*100))+'%"></i></span><b>'+esc(x.average)+'</b></div>').join(''):'';
+  const perQ=hasModelScore?IV.qa.map((x,i)=>(x.score_source==='model'?'<div class="dim"><b>第 '+(i+1)+' 题</b>'+((x.scores||[]).map(s=>esc(s.dimension)+' '+s.score+'/5').join(' · '))+'</div>':'')).filter(Boolean).join(''):'';
+  const panel=hasModelScore?('<div class="iv-summary"><div class="iv-summary-head"><span class="meta">四维汇总 · '+(summary.turns||0)+' 题</span><strong>'+esc(summary.overall||0)+' / 5</strong></div>'+
+    rows+(summary.weakest?'<div class="dim" style="border:none"><b>最低维度</b>'+esc(summary.weakest)+'</div>':'')+'</div>'+perQ):
+    '<div class="dim" style="font-size:11px;color:var(--gray);border:none">本场未获得模型评分：配置线上模型 key 后可查看四维量化评分与汇总。以下建议仅依据你的回答文本。</div>';
   $('#ivResult').insertAdjacentHTML('beforeend','<div class="card"><div class="meta" style="margin-bottom:16px">面试报告</div>'+
     (IV.gaps.length?'<div class="dim" style="color:var(--acid);border-color:var(--acid)">对照洞察缺口：'+esc(IV.gaps.join('；'))+'</div>':'')+
-    bars+'<div class="verdict" style="font-size:18px;margin-top:18px">改进建议</div>'+
+    panel+'<div class="verdict" style="font-size:18px;margin-top:18px">改进建议</div>'+
     advice.map(x=>'<div class="dim"><b>·</b>'+esc(x)+'</div>').join('')+
     '<div class="verdict" style="font-size:18px;margin-top:18px">简历优化锚点</div>'+
     anchors.map(x=>'<div class="dim"><b>·</b>'+esc(x)+'</div>').join('')+
@@ -1934,10 +2023,10 @@ $('#coachSend').onclick=async()=>{
     try{
       rag=await api('/api/expert/context',{
         agent:'coach', intent:route.intent,
-        target_role:$('#insTargetRole').value.trim(),
-        major:$('#insMajor').value.trim(), focus:msg.slice(0,120),
-        skills:parsedSkillNames(), stacks:route.slots.slice(0,12),
-        project:project, experience:ctx, jds:[], top_k:4});
+        target_role:$('#insTargetRole').value.trim().slice(0,80),
+        major:$('#insMajor').value.trim().slice(0,80), focus:msg.slice(0,120),
+        skills:parsedSkillNames().slice(0,20), stacks:route.slots.slice(0,12),
+        project:String(project||'').slice(0,600), experience:String(ctx||'').slice(0,1200), jds:[], top_k:4});
     }catch(e){rag=null;toast(ragNotice(e,'辅导'))}
     coachMats=(rag&&rag.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score}));
     coachDocs=(rag&&Array.isArray(rag.docs)?rag.docs:[]).filter(d=>d&&d.url&&/^https?:\/\//.test(d.url));

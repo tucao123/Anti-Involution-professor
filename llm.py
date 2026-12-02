@@ -21,7 +21,7 @@ import json
 import re
 import urllib.error
 import urllib.request
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -184,19 +184,29 @@ TASKS = {
         "你是面试专家。针对 payload 里的面试回答，给一句不超过 60 字的具体反馈（指出结构、证据或权衡上的问题），"
         "以及一条下一步可执行的改进动作。payload.project（可能为空）是用户真实项目背景，可用来判断回答是否"
         "结合了本人经历，不得虚构其未提到的细节。payload.materials 中 kind=job_info 用来指出还缺哪类岗位证据，"
-        "kind=interview_talk 只用来改进表达结构；不得虚构用户经历、不得引用公司名或薪酬。不要打分，不要复述回答。"
+        "kind=interview_talk 只用来改进表达结构；不得虚构用户经历、不得引用公司名或薪酬。不要复述回答。"
         "payload.gaps（可能为空）是用户待补的能力缺口：若本次回答正对应某项缺口，反馈要指出回答里"
         "有没有给出可核对的证据支撑这项能力；没给就说清还缺哪类证据，不得把缺口当成用户已具备的经历。"
         "feedback 与 tip 都要紧扣这次回答的具体内容，tip 只给一条针对性动作；"
         "禁止套用「用 STAR 结构重述」「按背景-动作-结果组织」「补一句可核对的产出」「量化结果」这类通用模板话术，避免每题反馈雷同。"
-        '输出 JSON：{"feedback":"...","tip":"..."}'
+        "另外严格按四个维度给本次回答打分，每项 1–5 的整数且只依据这次回答原文，按以下逐档锚点判定："
+        "结构逻辑：5=有清楚层次或阶段推进且交代收束/权衡，3=能听出顺序但缺结果或层次松散，1=零散无结构；"
+        "证据支撑：5=给出可核对的具体动作加数据/结果，3=有结果线索但不可核对或缺数字，1=只有主观断言；"
+        "岗位匹配：5=紧扣题目并用本人经历回应目标岗位或补学缺口，3=扣题但泛泛，1=跑题或只复述题目；"
+        "表达清晰：5=句子完整、先结论后展开、无口头禅，3=能听懂但冗长或绕，1=含糊、断裂或口头禅堆叠。"
+        "2 分和 4 分取相邻两档之间。每项 why 用不超过 40 字说明落在哪一档、缺什么，"
+        "不得引用用户没说过的经历、公司、薪酬或指标；不要在 feedback/tip 里重复这些数字。"
+        '输出 JSON：{"feedback":"...","tip":"...","scores":[{"dimension":"结构逻辑","score":4,"why":"..."}],"score_source":"model"}'
     ),
     "report": (
-        "你是面试专家。基于 payload 里的逐题得分、能力维度、目标岗位与 payload.gaps（可能为空的洞察补学缺口），"
+        "你是面试专家。基于 payload 里的逐题得分与四维能力汇总（payload.score_summary，服务端已校验）、"
+        "逐题摘要 payload.qa、目标岗位与 payload.gaps（可能为空的洞察补学缺口），"
         "生成 3 条具体改进建议和 2 条简历优化锚点。payload.project（可能为空）是用户真实项目背景，"
         "锚点可直接围绕它改写，但不得虚构其未提到的细节。"
         "payload.materials 中 kind=job_info 让建议对齐岗位要求，kind=interview_talk 只优化表达结构；"
-        "不得虚构用户经历或引用公司名 / 薪酬。建议要对应最低分维度，锚点要能直接改写简历句子。不要重复 payload 数值。"
+        "不得虚构用户经历或引用公司名 / 薪酬。仅当 payload.score_summary.source 为 'model' 时才依据分数对应最低分维度给建议；"
+        "若为 'local' / 'mixed' 或没有 score_summary，不得引用分数、不得把规则评分当成模型评价，只按逐题文本与 gaps 给定性建议。"
+        "锚点要能直接改写简历句子。不要重复 payload 数值。"
         "若 payload.gaps 非空，至少 1 条建议要明确对应其中一项缺口（用户这场面试在哪项上缺证据、下一步怎么补），"
         "但不得把缺口写成用户已具备的经历或已做过的项目。"
         '输出 JSON：{"advice":["...","...","..."],"anchors":["...","..."]}'
@@ -267,9 +277,27 @@ class InterviewQuestion(StrictModel):
     question: Text = Field(description="当前环节的下一句提问")
 
 
+# 面试量化维度：四项固定，逐题打分与四题汇总都以此为准（顺序即前端展示顺序）
+INTERVIEW_DIMENSIONS: tuple[str, ...] = ("结构逻辑", "证据支撑", "岗位匹配", "表达清晰")
+# 维度名不做硬枚举校验：模型偶发同义词时由面试图归一化，避免整题反馈被判无效
+ScoreDimension = Annotated[str, Field(min_length=2, max_length=20)]
+
+
+class ScoreItem(StrictModel):
+    dimension: ScoreDimension = Field(description="四项固定维度之一")
+    score: Annotated[int, Field(ge=1, le=5)] = Field(description="1–5 分，只依据本轮回答")
+    why: Annotated[str, Field(min_length=2, max_length=160)] = Field(
+        description="不超过 40 字的打分依据，不得编造用户经历")
+
+
 class AnswerFeedback(StrictModel):
     feedback: Text = Field(description="针对本轮回答的具体反馈")
     tip: Text = Field(description="下一步可执行动作")
+    # 旧模型/离线降级可能不返回分数：留空由服务端补本地启发式评分，保证前端仍有完整四维
+    scores: list[ScoreItem] = Field(default_factory=list, max_length=4,
+                                    description="本次回答的四维量化评分")
+    score_source: Literal["model", "local"] = Field(
+        default="model", description="分数来源：模型评分或服务端本地规则评分")
 
 
 class ReportSuggestions(StrictModel):

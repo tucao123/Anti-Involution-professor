@@ -25,6 +25,13 @@ from .models import structured_call
 from .fallback import legacy_generate, wrap_result
 
 STAGES = ("自我介绍", "项目追问", "压力面", "反问")
+DIMENSIONS = llm.INTERVIEW_DIMENSIONS
+_DIM_ALIASES = {
+    "结构": "结构逻辑", "逻辑": "结构逻辑", "结构逻辑": "结构逻辑",
+    "证据": "证据支撑", "证据支撑": "证据支撑", "论据": "证据支撑",
+    "岗位": "岗位匹配", "岗位匹配": "岗位匹配", "匹配": "岗位匹配",
+    "表达": "表达清晰", "表达清晰": "表达清晰", "清晰": "表达清晰",
+}
 _LOCK = threading.Lock()
 _CHECKPOINTER = None
 
@@ -204,6 +211,103 @@ def _gen_question(state: InterviewState, connection, project: str = "") -> dict[
     return _call(task, payload, connection, state, "question")
 
 
+def _local_scores(state: InterviewState) -> list[dict[str, Any]]:
+    """模型未给分时的确定性兜底评分：只看本轮回答的长度 / 结构词 / 证据词。
+
+    这是「规则评分」不是模型评价，score_source 会标成 local，前端如实展示来源。
+    """
+    answer = str(state.get("answer") or "")
+    gaps = [str(x).strip() for x in (state.get("gaps") or []) if str(x).strip()][:4]
+    n = len(answer)
+    has_stage = bool(re.search(r"首先|其次|然后|最后|背景|动作|结果|因为|所以|当时|后来", answer))
+    has_result = bool(re.search(r"\d|%|结果|提升|完成|产出|指标|数据", answer))
+    sentences = len(re.findall(r"[。！？!?]", answer))
+    q_tokens = [t for t in re.findall(r"[\u4e00-\u9fff]{2,4}", str(state.get("question") or ""))[:12]]
+    values = {
+        "结构逻辑": (2 + (1 if n >= 40 else 0) + (1 if has_stage else 0)
+                    + (1 if n >= 80 and sentences >= 2 else 0),
+                  "回答 %d 字，%s" % (n, "有阶段词但结果交代偏弱" if has_stage else "缺结构层次")),
+        "证据支撑": (1 + (2 if has_result else 0) + (1 if re.search(r"\d", answer) else 0)
+                    + (1 if n >= 100 else 0),
+                  "%s" % ("含结果/数据线索" if has_result else "未给可核对的结果或数据")),
+        "岗位匹配": (2 + (1 if any(g[:4] in answer for g in gaps) else 0)
+                    + (1 if any(t in answer for t in q_tokens) else 0) + (1 if n >= 60 else 0),
+                  "%s" % ("回应了题目与缺口" if any(g[:4] in answer for g in gaps)
+                          else "未扣住题目或补学缺口")),
+        "表达清晰": (2 + (1 if 20 <= n <= 400 else 0) + (1 if sentences >= 2 else 0)
+                    + (1 if not re.search(r"(嗯|那个|就是){3,}", answer) else 0),
+                  "%d 句，%s" % (sentences, "表述可再收束" if sentences < 2 else "层次基本清楚")),
+    }
+    return [{"dimension": d, "score": max(1, min(5, int(values[d][0]))),
+             "why": "本地规则：" + values[d][1]} for d in DIMENSIONS]
+
+
+def _ensure_scores(data: dict[str, Any], state: InterviewState) -> dict[str, Any]:
+    """补齐四维分数：模型给的优先，缺的/非法的用本地规则补，并如实标注来源。"""
+    out = dict(data or {})
+    given = out.get("scores")
+    by_dim: dict[str, dict[str, Any]] = {}
+    if isinstance(given, list):
+        for item in given:
+            if not isinstance(item, dict):
+                continue
+            dim = _DIM_ALIASES.get(str(item.get("dimension") or "").strip())
+            if dim and dim not in by_dim:
+                try:
+                    score = int(item.get("score"))
+                except (TypeError, ValueError):
+                    continue
+                by_dim[dim] = {"dimension": dim, "score": max(1, min(5, score)),
+                               "why": str(item.get("why") or "")[:160]}
+    filled = _local_scores(state)
+    missing = False
+    scores = []
+    for item in filled:
+        dim = item["dimension"]
+        if dim in by_dim:
+            scores.append(by_dim[dim])
+        else:
+            scores.append(item)
+            missing = True
+    out["scores"] = scores
+    out["score_source"] = "local" if missing else "model"
+    return out
+
+
+def summarize_scores(qa: list | None) -> dict[str, Any]:
+    """四题汇总：只用模型评分（score_source=model）算均分 / 总分 / 最低维度。
+    本地规则分只记录来源、不进汇总——字面信号不能当成能力评价。"""
+    buckets: dict[str, list[int]] = {d: [] for d in DIMENSIONS}
+    sources: set[str] = set()
+    turns = 0
+    for item in (qa or []):
+        if not isinstance(item, dict) or not isinstance(item.get("scores"), list):
+            continue
+        source = str(item.get("score_source") or "model")
+        sources.add(source)
+        if source != "model":
+            continue
+        turns += 1
+        for one in item["scores"]:
+            if not isinstance(one, dict):
+                continue
+            dim = _DIM_ALIASES.get(str(one.get("dimension") or "").strip())
+            if dim not in buckets:
+                continue
+            try:
+                value = int(one.get("score"))
+            except (TypeError, ValueError):
+                continue
+            buckets[dim].append(max(1, min(5, value)))
+    dims = [{"dimension": d, "average": round(sum(buckets[d]) / len(buckets[d]), 2),
+             "count": len(buckets[d])} for d in DIMENSIONS if buckets[d]]
+    overall = round(sum(x["average"] for x in dims) / len(dims), 2) if dims else 0
+    weakest = min(dims, key=lambda x: x["average"])["dimension"] if dims else ""
+    return {"turns": turns, "dimensions": dims, "overall": overall,
+            "weakest": weakest,
+            "source": "local" if sources == {"local"} else ("model" if sources == {"model"} else "mixed")}
+
+
 def _gen_feedback(state: InterviewState, connection, project: str = "") -> dict[str, Any]:
     task = "answer_feedback"
     payload = {
@@ -214,7 +318,10 @@ def _gen_feedback(state: InterviewState, connection, project: str = "") -> dict[
         "gaps": list(state.get("gaps") or []),
         "materials": list(state.get("materials") or []),
     }
-    return _call(task, payload, connection, state, "feedback")
+    result = _call(task, payload, connection, state, "feedback")
+    if result.get("data"):
+        result["data"] = _ensure_scores(result["data"], state)
+    return result
 
 
 def _gen_report(state: InterviewState, connection, project: str = "") -> dict[str, Any]:
@@ -226,6 +333,7 @@ def _gen_report(state: InterviewState, connection, project: str = "") -> dict[st
         "mode": state.get("mode") or "standard",
         "gaps": list(state.get("gaps") or []),
         "qa": list(state.get("qa") or []),
+        "score_summary": dict(state.get("score_summary") or {}),
         "materials": list(state.get("materials") or []),
     }
     return _call(task, payload, connection, state, "report")
@@ -306,6 +414,10 @@ def _run(mode: str, state_in: dict[str, Any], connection=None,
                                        "configurable": {"thread_id": tid}}, )
     if not out.get("data"):
         raise llm.LLMUnavailable(str(out.get("error") or "GENERATE_FAILED"))
+    # 汇总在 schema 校验之后挂上，避免被 ReportSuggestions 的 extra=ignore 剥掉；
+    # 分数来自已校验的逐题 scores，服务端计算，模型无法改写。
+    if mode == "report" and isinstance(state_in.get("score_summary"), dict):
+        out["data"] = {**out["data"], "score_summary": state_in["score_summary"]}
     # checkpointer 只保存状态引用；qa 原文不写入（在 state_in 里不传原文）
     result = wrap_result({
         "ok": True, "provider": out.get("provider") or "qwen",
@@ -349,11 +461,14 @@ def run_report(role: str, qa: list | None = None, gaps: list | None = None,
                materials: list | None = None, turns: int = 0, mode: str = "standard",
                project: str = "", connection=None, thread_id: str | None = None) -> dict[str, Any]:
     """报告：对照缺口生成建议，qa 只保留摘要字段。"""
-    qa_brief = [{"q": str(x.get("q", ""))[:120], "a": str(x.get("a", ""))[:120]}
+    qa_brief = [{"q": str(x.get("q", ""))[:120], "a": str(x.get("a", ""))[:120],
+                 "scores": x.get("scores") or [],
+                 "score_source": str(x.get("score_source") or "model")}
                 for x in (qa or []) if isinstance(x, dict)]
+    summary = summarize_scores(qa_brief)
     return _run("report", {
         "task": "report", "role": role, "turns": int(turns),
-        "gaps": list(gaps or []), "qa": qa_brief,
+        "gaps": list(gaps or []), "qa": qa_brief, "score_summary": summary,
         "materials": list(materials or []), "mode": mode, "trace": [],
     }, connection, thread_id, project=project)
 
@@ -363,4 +478,6 @@ def status() -> dict[str, Any]:
             "stages": list(STAGES), "checkpointer": "InMemorySaver",
             "gap_link": "项目追问/压力面从 gaps 挑项；反馈/报告对照",
             "dual_index": "岗位路 + 话术路；gaps 只进岗位路",
+            "score_dimensions": list(DIMENSIONS),
+            "score_source": "模型四维打分；缺失时由服务端本地规则补齐并标注 local",
             "raw_text_persisted": False}

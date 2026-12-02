@@ -22,14 +22,29 @@ def run(task: str, payload: dict[str, Any], connection: dict[str, Any] | None = 
     sub 为登录用户身份标识，仅用于画像回写；画像失败不得影响生成主链路。
     """
     if framework() != "langgraph":
-        return legacy_generate(task, payload, connection)
+        return _legacy_with_scores(task, payload, connection)
     try:
         return _graph_run(task, payload, connection, sub)
     except llm.LLMUnavailable:
         raise  # 明确的合规/不可用错误，交路由返回对应错误码
     except Exception:
         # 图编排自身异常（状态/schema/端点不兼容）→ 静默降级 legacy，主流程不断
-        return legacy_generate(task, payload, connection)
+        return _legacy_with_scores(task, payload, connection)
+
+
+def _legacy_with_scores(task: str, payload: dict[str, Any],
+                        connection: dict[str, Any] | None) -> dict[str, Any]:
+    """离线/降级路径也补齐四维打分契约，避免前端在两种框架下拿到不同形状。"""
+    result = legacy_generate(task, payload, connection)
+    if task == "answer_feedback" and result.get("data"):
+        from .interview_graph import _ensure_scores
+        result["data"] = _ensure_scores(result["data"], dict(payload or {}))
+    if task == "report":
+        from .interview_graph import summarize_scores
+        data = dict(result.get("data") or {})
+        data["score_summary"] = summarize_scores((payload or {}).get("qa") or [])
+        result["data"] = data
+    return result
 
 
 def _graph_run(task: str, payload: dict[str, Any], connection, sub: str | None = None) -> dict[str, Any]:
