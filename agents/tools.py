@@ -48,8 +48,9 @@ def retrieve_job(target_role: str, skills: str = "", scene: str = "coach",
 
 @tool("retrieve_interview")
 def retrieve_interview(target_role: str, focus: str = "", stage: str = "",
-                       gaps_json: str = "", materials_json: str = "",
-                       job_json: str = "", talk_json: str = "") -> dict[str, Any]:
+                       mode: str = "standard", gaps_json: str = "", materials_json: str = "",
+                       job_json: str = "", talk_json: str = "",
+                       strict_talk: bool = False) -> dict[str, Any]:
     """双索引检索：岗位路 + 面试话术路；gaps 只进岗位路（保留话术隔离）。
 
     前端已分别检索好两路时通过 job_json / talk_json 传入，图内不再重复查库。
@@ -76,7 +77,8 @@ def retrieve_interview(target_role: str, focus: str = "", stage: str = "",
                 "materials": mats, "count": len(mats), "source": "frontend-context"}
     payload = {"target_role": target_role, "experience": focus}
     try:
-        result = hybrid.for_interview(payload, top_k=4, focus=focus, stage=stage, gaps=gaps)
+        result = hybrid.for_interview(payload, top_k=4, focus=focus, stage=stage,
+                                      mode=mode, gaps=gaps, strict_talk=strict_talk)
         result = dict(result or {})
         result["source"] = "hybrid"
         return result

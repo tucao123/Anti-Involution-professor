@@ -159,24 +159,24 @@ check(len(_talk) > 0 and all(m.get("kind") == "interview_talk" for m in _talk) a
       civ.get("trace", {}).get("talk_source") in ("builtin_generic", "index"),
       "话术路始终非空（索引命中或内置兜底）且标明来源")
 
-# 压力面 / 标准面差异：提示词必须给出两种 mode 各自的具体规则，不能只写「语气参数 mode」
+# 压力面 / 标准面是题本契约，不只是语气参数
 _sys_prompt = llm.INTERVIEW_SYSTEM_PROMPT
 _q_prompt = llm.TASKS["interview_question"]
 _fb_prompt = llm.TASKS["answer_feedback"]
 _rp_prompt = llm.TASKS["report"]
 check("mode=standard" in _sys_prompt and "mode=pressure" in _sys_prompt and
-      "友好递进" in _sys_prompt and "明确施压" in _sys_prompt,
-      "面试 system 提示词定义 standard / pressure 两种语气")
+      "题本契约" in _sys_prompt and "为什么" in _sys_prompt and "复述" in _sys_prompt,
+      "面试 system 提示词把 mode 定义为题本契约（复述 / 为什么）")
 check("mode=standard" in _q_prompt and "mode=pressure" in _q_prompt and
-      "友好递进" in _q_prompt and "明确施压" in _q_prompt and
-      "必须问出不同的问题" in _q_prompt,
-      "出题任务提示词明确定义两种语气规则")
-check("mode=pressure" in _fb_prompt and "mode=standard" in _fb_prompt and
+      "问题结构" in _q_prompt and "生成后自检" in _q_prompt and
+      "跨环节施压" in _q_prompt,
+      "出题提示词锁死两种结构并允许压力面跨环节施压")
+check("反馈题本契约" in _fb_prompt and "复述" in _fb_prompt and
       "边界条件" in _fb_prompt,
-      "反馈提示词按模式区分侧重（施压看边界证据）")
-check("mode=pressure" in _rp_prompt and "mode=standard" in _rp_prompt and
+      "反馈提示词按契约区分（施压先复述再追边界证据）")
+check("建议题本契约" in _rp_prompt and "复述" in _rp_prompt and
       "高压追问" in _rp_prompt,
-      "报告建议按模式区分侧重")
+      "报告建议按契约区分侧重")
 # TASK_SYSTEM_PROMPTS 的三个面试任务都指向同一份含模式定义的 system prompt
 check(all("mode=pressure" in llm.TASK_SYSTEM_PROMPTS[t]
           for t in ("interview_question", "answer_feedback", "report")),
@@ -186,37 +186,60 @@ _ig = Path(ROOT / "agents" / "interview_graph.py").read_text(encoding="utf-8", e
 check(_ig.count('"mode": state.get("mode") or "standard"') >= 3,
       "出题 / 反馈 / 报告 payload 均携带 mode")
 
-# 话术召回按环节区分：四个环节查询串不同、首位话术不同且符合环节语义
+# 话术召回按环节 + 模式双重区分
 _payload = {"target_role": "后端开发", "major": "计算机",
             "skills": ["Java"], "experience": "图书管理系统"}
 _first = {}
 for _stage in ("自我介绍", "项目追问", "压力面", "反问"):
     _q = HB._intent_queries(_payload, focus="后端开发", stage=_stage,
-                            hint="面试 常见问法 应答结构 追问 压力面")[0]
+                            hint="面试 常见问法 应答结构 追问")[0]
     _first[_stage] = _q
 check(len(set(_first.values())) == 4,
       "四个环节的话术查询串互不相同（环节词主导）")
 check(all("压力面" not in q for s, q in _first.items() if s != "压力面"),
       "通用查询词不再含「压力面」污染所有环节")
-# 召回结果受云端 dense 服务可用性影响（可能偶发走内置兜底），
-# 因此硬断言只锁「查询串按环节区分」这个确定性的部分；
-# 环节专属词本身已验证与话术库标题同源，dense 可用时首位会落在对应环节话术上。
 check("施压" in _first["压力面"] and "压力面试" in _first["压力面"],
       "压力面查询含施压类专属词")
 check("想问" in _first["反问"] and "收尾" in _first["反问"],
       "反问查询含收尾类专属词")
 check("自我介绍" in _first["自我介绍"],
       "自我介绍查询含开场类专属词")
+_qs = {}
+for _mode in ("standard", "pressure"):
+    _qs[_mode] = HB._intent_queries(_payload, focus="后端开发", stage="压力面",
+                                    hint="面试 常见问法 应答结构 追问",
+                                    mode=_mode)[0]
+check(_qs["standard"] != _qs["pressure"] and "权衡" in _qs["standard"] and
+      "责任" in _qs["pressure"],
+      "同环节下 mode 切换会改变话术查询词")
 # 检索入口把 query 记录进 trace：确认差异化查询真的传到了检索层
-_rq = HB.for_interview(_payload, top_k=4, focus="后端开发", stage="压力面")
+_rq = HB.for_interview(_payload, top_k=4, focus="后端开发", stage="压力面",
+                       mode="pressure", strict_talk=True)
 _tq = (_rq.get("trace", {}).get("indexes", {}).get("talk", {}).get("queries") or [])
 check(any("施压" in str(q) for q in _tq),
       "压力面专属查询确实进入话术检索层：%s" % _tq)
+# 出题严格路：强制话术检索为空，确认不使用内置通用话术冒充证据
+_orig_retrieve = HB._retrieve
+def _empty_talk_retrieve(payload, top_k, scene, kind, weights, rerank_note, **kw):
+    if kind == HB.TALK_KIND:
+        return {"ok": True, "materials": [], "trace": {"queries": [], "scene": scene,
+                                                       "retrieval": "forced empty"}}
+    return _orig_retrieve(payload, top_k, scene, kind, weights, rerank_note, **kw)
+HB._retrieve = _empty_talk_retrieve
+try:
+    _rq_empty = HB.for_interview(_payload, stage="压力面", mode="pressure", strict_talk=True)
+finally:
+    HB._retrieve = _orig_retrieve
+check(_rq_empty.get("ok") and not _rq_empty.get("talk_materials") and
+      _rq_empty.get("trace", {}).get("talk_source") == "none",
+      "严格路检索不到话术时留空且不启用内置兜底")
 # 服务端与前端接线标记（架构拆分后路由在 routers/，LLMRequest 在 routers/common.py）
 routers_src = "\n".join(
     p.read_text(encoding="utf-8", errors="ignore")
     for p in (ROOT / "routers").glob("*.py"))
 common_src = (ROOT / "routers" / "common.py").read_text(encoding="utf-8", errors="ignore")
+check('mode: Literal["standard", "pressure"]' in common_src,
+      "专家 context 请求接受面试 mode 字段")
 check('"/api/expert/context"' in srv + routers_src, "服务端注册统一专家 context 端点")
 check("coach" in common_src.split("class LLMRequest", 1)[1].split("class", 1)[0],
       "LLM 请求白名单接受 coach 任务")
@@ -225,6 +248,16 @@ mirror = (ROOT / "web" / "public" / "workbench.html").read_text(encoding="utf-8"
 for token in ("agent:'coach'", "agent:'interview'", "job_materials", "talk_materials", "task:'coach'"):
     check(token in wb, "功能页面前端含 %s" % token)
 check(wb == mirror, "两份前端完全一致（含专家 RAG 接线）")
+
+# 定向学习输入锚定：0 温度 + gaps 口径为用户手填（不再声称来自洞察缺口）
+_llm_src = (ROOT / "llm.py").read_text(encoding="utf-8", errors="ignore")
+_models_src = (ROOT / "agents" / "models.py").read_text(encoding="utf-8", errors="ignore")
+check('0.0 if task == "learning_path"' in _llm_src and
+      '0.0 if task == "learning_path"' in _models_src,
+      "learning_path 两条生成路径均用 0 温度（同输入同输出）")
+check("用户在定向学习页手填的想补技能" in _llm_src and
+      "洞察对齐给出的补学缺口短句" not in _llm_src,
+      "学习任务提示词口径改为当前输入，不再声称来自洞察缺口")
 
 print("\n=== Phase 3 单元回归：PASS %d  FAIL %d ===" % (PASS, FAIL))
 sys.exit(1 if FAIL else 0)

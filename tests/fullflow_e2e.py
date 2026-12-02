@@ -100,6 +100,17 @@ def fake_structured(task, system_prompt, instruction, payload, connection=None):
             "credential_scope": "mock", "model": "mock"}
 
 
+def fake_for_interview(payload, top_k=6, focus="", stage="", mode="standard",
+                       gaps=None, strict_talk=False):
+    """本 E2E 锁字段链路；话术证据固定给一条，面试严格路不再靠内置兜底。"""
+    job = [{"kind": "job_info", "title": "岗位证据", "text": "岗位要求", "source": "mock"}]
+    talk = [{"kind": "interview_talk", "title": "追问结构", "text": "追问证据", "source": "mock"}]
+    return {"ok": True, "agent": "interview_expert", "materials": job + talk,
+            "job_materials": job, "talk_materials": talk, "count": 2, "gaps": [],
+            "trace": {"scene": "interview", "stage": stage, "mode": mode, "queries": ["mock"]},
+            "disclaimer": "mock"}
+
+
 def timed(name: str, fn):
     start = time.perf_counter()
     value = fn()
@@ -125,7 +136,7 @@ def main() -> int:
     total_start = time.perf_counter()
 
     # 检索层用空命中替换：真实 Qdrant 不可达时每次查询要等网络超时，
-    # 与本测试要验证的模型/字段链路无关；话术路的内置兜底仍会生效。
+    # 与本测试要验证的模型/字段链路无关；面试话术证据改为固定 mock（严格路不再内置兜底）。
     empty_search = lambda *a, **k: {"hits": [], "backends": {"dense": "mocked"}}
     with patch.object(local_vlm, "_invoke_model", side_effect=fake_invoke), \
          patch.object(llm, "generate", side_effect=fake_generate), \
@@ -133,7 +144,8 @@ def main() -> int:
          patch("agents.insight_graph.structured_call", side_effect=fake_structured), \
          patch("agents.learning_graph.structured_call", side_effect=fake_structured), \
          patch("agents.interview_graph.structured_call", side_effect=fake_structured), \
-         patch.object(hybrid, "search", side_effect=empty_search):
+         patch.object(hybrid, "search", side_effect=empty_search), \
+         patch.object(hybrid, "for_interview", side_effect=fake_for_interview):
         # 1. 注册 / 登录
         user = "ff_%d" % random.randint(100000, 999999)
         def register():

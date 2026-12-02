@@ -252,7 +252,7 @@ def _query_terms(text: str) -> set[str]:
 
 
 def _intent_queries(payload: dict[str, Any], focus: str = "",
-                    stage: str = "", hint: str = "",
+                    stage: str = "", hint: str = "", mode: str = "",
                     gaps: list[str] | None = None) -> list[str]:
     """把结构化字段拼成单条检索意图。
 
@@ -290,9 +290,11 @@ def _intent_queries(payload: dict[str, Any], focus: str = "",
                 "压力面": "压力面试 施压 沉默 质疑 极端假设 挑衅",
                 "反问": "收尾 你还有什么想问的 结束语 表达意向",
             }.get(stage_txt, stage_txt)
+            # mode 决定话术风格词：pressure 追证据/反例/责任，standard 追为什么/权衡/递进。
             # 不用 focus：岗位/项目文本会把召回整体带向 job_info，material_kind 过滤后话术路为 0。
-            # 查询串保持短（环节核心词为主），过长会触发检索不稳定；中性词只留「面试 话术」兜底。
-            query = " ".join(x for x in (stage_focus, "面试 话术") if x).strip()
+            mode_txt = ("施压 质疑 证据 反例 责任" if str(mode).strip() == "pressure"
+                        else "为什么 权衡 递进")
+            query = " ".join(x for x in (stage_focus, mode_txt, "面试 话术") if x).strip()
         else:
             query = intent
     else:
@@ -332,11 +334,11 @@ def _rerank_rows(rows: list[dict[str, Any]], all_terms: set[str],
 
 def _retrieve(payload: dict[str, Any], top_k: int, scene: str,
               kind: str, weights: dict[str, float], rerank_note: str,
-              focus: str = "", stage: str = "", hint: str = "",
+              focus: str = "", stage: str = "", hint: str = "", mode: str = "",
               gaps: list[str] | None = None) -> dict[str, Any]:
     """岗位信息 / 面试话术共用的检索与重排骨架，避免两套重复实现。"""
     k = max(1, min(MAX_TOP_K, int(top_k or 6)))
-    queries = _intent_queries(payload, focus=focus, stage=stage, hint=hint, gaps=gaps)
+    queries = _intent_queries(payload, focus=focus, stage=stage, hint=hint, mode=mode, gaps=gaps)
     if not queries:
         return _empty_context(scene, "无可用检索意图（字段为空）", hint)
 
@@ -445,7 +447,8 @@ def for_insight(payload: dict[str, Any], top_k: int = 6) -> dict[str, Any]:
 
 
 def for_interview(payload: dict[str, Any], top_k: int = 6, focus: str = "",
-                  stage: str = "", gaps: list[str] | None = None) -> dict[str, Any]:
+                  stage: str = "", mode: str = "standard", gaps: list[str] | None = None,
+                  strict_talk: bool = False) -> dict[str, Any]:
     """面试专家 RAG：岗位信息索引 + 面试话术索引，两路各自召回重排后合并为上下文。
 
     gaps 为可选补学缺口短句；面试出题链路不再传入，检索只按岗位 / 项目事实召回。
@@ -457,11 +460,13 @@ def for_interview(payload: dict[str, Any], top_k: int = 6, focus: str = "",
                         focus=focus, stage=stage, gaps=gap_list)
     talk_ctx = _retrieve(payload, top_k, "interview_expert/talk", TALK_KIND,
                          TALK_RERANK_WEIGHTS, TALK_RERANK_NOTE,
-                         focus=focus, stage=stage,
-                         hint="面试 常见问法 应答结构 追问 压力面")
+                         focus=focus, stage=stage, mode=mode,
+                         hint="面试 常见问法 应答结构 追问")
     talk_materials = talk_ctx["materials"]
     talk_fallback = not talk_materials
-    if talk_fallback:
+    # 出题路 strict_talk=True：检索不到话术就留空，由路由明确失败，绝不用内置通用话术冒充证据。
+    # AI 辅导路仍保留内置兜底，避免非出题场景因为话术索引空而整体不可用。
+    if talk_fallback and not strict_talk:
         talk_materials = _builtin_talk_materials()
     materials = job_ctx["materials"] + talk_materials
     queries = job_ctx["trace"].get("queries", []) + talk_ctx["trace"].get("queries", [])
@@ -475,8 +480,11 @@ def for_interview(payload: dict[str, Any], top_k: int = 6, focus: str = "",
         "gaps": gap_list,
         "trace": {
             "scene": "interview",
+            "stage": stage,
+            "mode": mode,
             "gaps_in_job_query": bool(gap_list),
-            "talk_source": "builtin_generic" if talk_fallback else "index",
+            "talk_source": ("none" if (talk_fallback and strict_talk)
+                            else ("builtin_generic" if talk_fallback else "index")),
             "queries": queries,
             "rerank": "岗位信息：" + JOB_RERANK_NOTE + "；面试话术：" + TALK_RERANK_NOTE,
             "retrieval": "岗位信息索引 + 面试话术索引，双路检索重排后合并给面试专家",

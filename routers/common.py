@@ -246,6 +246,8 @@ class ExpertContextRequest(BaseModel):
     jds: list[str] = Field(default_factory=list, max_length=5)
     focus: str = Field(default="", max_length=120)
     stage: str = Field(default="", max_length=60)
+    # 面试模式：按每题实时检索时传入，决定话术路查询词；不影响岗位事实路。
+    mode: Literal["standard", "pressure"] = "standard"
     # 洞察对齐产出的补学缺口（本地提炼的短句）；面试出题链路会忽略该字段，
     # 只在反馈/报告复盘时对照。不入库不落盘；每条限长，避免把大段用户原文外发。
     gaps: list[Annotated[str, Field(max_length=80)]] = Field(default_factory=list, max_length=8)

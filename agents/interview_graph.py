@@ -169,18 +169,29 @@ def _retrieve_dual(state: InterviewState) -> dict[str, Any]:
     job = list(state.get("job_materials") or [])
     talk = list(state.get("talk_materials") or [])
     trace = list(state.get("trace") or [])
-    if not job and not talk:
-        # 检索只按岗位 / 项目事实，不按补学清单召回，避免把非简历内容变成必问题。
+    # 出题必须有话术证据：前端正常会带两路；直接调用只带岗位材料时也补检索话术。
+    need_retrieve = (not job and not talk) or (
+        str(state.get("task") or "") == "interview_question" and not talk)
+    if need_retrieve:
+        # 检索只按岗位 / 项目事实，不按补学清单召回；模式与环节一起决定话术查询词。
         try:
             r = retrieve_interview.invoke({
                 "target_role": str(state.get("role") or ""),
                 "focus": str(state.get("role") or ""),
                 "stage": str(state.get("stage_name") or ""),
+                "mode": str(state.get("mode") or "standard"),
+                "strict_talk": True,
             })
+            if not (r or {}).get("ok", True):
+                raise RuntimeError(str((r or {}).get("error") or "TALK_RETRIEVAL_EMPTY"))
             job = (r or {}).get("job_materials") or []
             talk = (r or {}).get("talk_materials") or []
-        except Exception:
-            job, talk = [], []
+            if not talk:
+                raise RuntimeError("TALK_RETRIEVAL_EMPTY")
+        except Exception as exc:
+            trace.append("retrieve_dual: failed (%s)" % type(exc).__name__)
+            return {"job_materials": [], "talk_materials": [], "materials": [],
+                    "error": "TALK_RETRIEVAL_EMPTY", "trace": trace}
     mats = job + talk
     trace.append("retrieve_dual: job=%d talk=%d (no gaps in question path)" % (len(job), len(talk)))
     return {"job_materials": job, "talk_materials": talk, "materials": mats, "trace": trace}
@@ -333,7 +344,9 @@ def _gen_report(state: InterviewState, connection, project: str = "") -> dict[st
 
 
 def _call(task: str, payload: dict, connection, state: InterviewState, key: str) -> dict[str, Any]:
-    """统一的模型调用 + 降级。"""
+    """统一的模型调用；检索已失败时直接报错，不带素材硬生成、不出兜底内容。"""
+    if state.get("error"):
+        return {"data": None, "error": str(state["error"])}
     r = structured_call(task, llm.TASK_SYSTEM_PROMPTS.get(task, llm.INTERVIEW_SYSTEM_PROMPT),
                         llm.TASKS[task], payload, connection)
     trace = list(state.get("trace") or [])

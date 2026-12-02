@@ -82,14 +82,26 @@ def main():
 
     def fake_invoke(args):
         captured["args"] = args
-        return {"job_materials": [], "talk_materials": []}
+        return {"ok": True, "job_materials": [],
+                "talk_materials": [{"kind": "interview_talk", "title": "追问", "text": "证据"}]}
 
     class FakeTool:
         invoke = staticmethod(fake_invoke)
     atools.retrieve_interview = FakeTool()
-    iv._retrieve_dual({"role": "ai", "gaps": ["SQL分组"], "stage_name": "压力面", "trace": []})
+    iv._retrieve_dual({"role": "ai", "mode": "pressure", "gaps": ["SQL分组"],
+                       "stage_name": "压力面", "trace": []})
     ok("出题检索不吃补学缺口", "gaps_json" not in captured.get("args", {}), str(captured))
     ok("检索保留话术路隔离", "talk" not in captured.get("args", {}), str(captured))
+    ok("出题检索带当前 mode 与严格话术",
+       captured.get("args", {}).get("mode") == "pressure" and
+       captured.get("args", {}).get("strict_talk") is True,
+       str(captured.get("args")))
+    # 检索不到话术时必须报错，不能用空素材硬生成
+    def empty_invoke(args):
+        return {"ok": True, "job_materials": [], "talk_materials": []}
+    atools.retrieve_interview = type("EmptyTool", (), {"invoke": staticmethod(empty_invoke)})()
+    _err = iv._retrieve_dual({"role": "ai", "mode": "pressure", "stage_name": "压力面", "trace": []})
+    ok("话术检索为空时明确失败", _err.get("error") == "TALK_RETRIEVAL_EMPTY", str(_err))
     atools.retrieve_interview = orig
 
     # 出题入口：即使旧调用传了 gaps，也不得进入出题 payload / hints
@@ -102,7 +114,9 @@ def main():
                 "model": "test", "provider": "server"}
 
     iv.structured_call = spy_question
-    iv.run_question("数据分析", stage=1, gaps=["SQL分组"], project="做过订单分析看板")
+    iv.run_question("数据分析", stage=1, gaps=["SQL分组"], project="做过订单分析看板",
+                    job_materials=[{"kind": "job_info", "title": "岗位", "text": "证据"}],
+                    talk_materials=[{"kind": "interview_talk", "title": "追问", "text": "证据"}])
     iv.structured_call = orig_q_sc
     ok("出题 payload 不带补学缺口", captured.get("q_gaps") == [], str(captured.get("q_gaps")))
     ok("出题提示不强制覆盖缺口", "补学缺口" not in captured.get("q_hints", ""),

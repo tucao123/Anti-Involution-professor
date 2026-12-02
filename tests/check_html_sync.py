@@ -88,14 +88,28 @@ def main() -> int:
               "定向学习需要线上大模型" in text and
               "未配置时不提供本地兜底路径" in text,
               "假兜底未清除或失败提示缺失")
-        check("补学清单与定向学习不冲突：洞察降级为淡提示、输入框选填不回填、缺口静默参考",
-              "已提炼 '" in text and "项能力缺口，生成学习方向时会自动参考" in text and
+        check("补学清单只在洞察页作淡提示，不进入定向学习输入",
+              "已提炼 '" in text and "仅用于模拟面试的反馈与复盘" in text and
+              "生成学习方向时会自动参考" not in text and
               "补学清单（可留空）" not in text and
               "id=\"lrSource\"" not in text and
               "LR_AUTO" not in text and
-              "补充想学的技能（选填）" in text and
-              "manual.length?manual:((INSIGHT&&INSIGHT.gaps)" in text,
+              "补充想学的技能（选填）" in text,
               "补学清单仍在洞察页抢戏或定向学习重复展示")
+        # 定向输入锚定：lrGen 只读当前输入框 + 现场检索，不读任何 INSIGHT 快照
+        _lr = text.split("$('#lrGen').onclick=async()=>{", 1)[-1].split("/* ---- 03 模拟面试", 1)[0]
+        check("定向学习输入锚定：不读洞察缓存的缺口/岗位/上下文/素材快照",
+              "INSIGHT.gaps" not in _lr and "INSIGHT&&INSIGHT.role" not in _lr and
+              "INSIGHT.career_context" not in _lr and "INSIGHT.materials" not in _lr and
+              "INSIGHT&&INSIGHT.major" not in _lr and "INSIGHT&&INSIGHT.skills" not in _lr and
+              "const gaps=($('#lrGaps').value||'')" in _lr and
+              "career_context:expertContextFromInputs()" in _lr and
+              "top_k:4});" in _lr,
+              "lrGen 仍在读 INSIGHT 快照，同一简历会因重做洞察换内容")
+        check("定向学习 gaps 留空即空，不静默回填补学清单",
+              "manual.length?manual:((INSIGHT&&INSIGHT.gaps)" not in _lr and
+              "gaps:gaps, role:goal.slice(0,80)" in _lr,
+              "仍有补学清单静默回填")
         sys.path.insert(0, str(ROOT))
         import learning_links as _ll
         check("复合技术名认出主技术，泛化词不编 URL",
@@ -111,6 +125,20 @@ def main() -> int:
               "lr-to-iv" not in text and
               "gaps:IV.gaps.slice(0,8), top_k:4" not in text and
               "skills:(IV.focusStacks||[]).slice(0,8)" not in text)
+        check("模拟面试每题按当前 stage/mode 重新检索",
+              "const STAGE_Q" not in text and
+              "stage:stageName.slice(0,60)" in text and
+              "mode:mode, top_k:4" in text and
+              "IV.materials=mapMats(ctx.materials)" in text and
+              "第 '+(IV.stage+1)+' 题检索" in text,
+              "每题检索未接线或仍用固定题本")
+        check("模拟面试无兜底：检索/出题/反馈/报告失败即明确报错",
+              "不出兜底题" in text and "不出兜底内容" in text and
+              "function ivFail" in text and
+              "catch(e){report=null}" not in text and
+              "已记录。这句话还缺" not in text and
+              "结构：每题按背景" not in text,
+              "仍有静默兜底或固定内容")
         node = shutil.which("node")
         if node:
             scripts = "\n".join(re.findall(r"<script[^>]*>(.*?)</script>", text, re.S))

@@ -66,10 +66,12 @@ def expert_context(req: ExpertContextRequest, request: Request):
     }
     try:
         if req.agent == "interview":
-            # 面试检索只按岗位 / 项目事实召回；补学缺口不进出题证据链。
+            # 面试检索按当前环节 + 模式召回；补学缺口不进出题证据链。
             result = mod.for_interview(payload, top_k=req.top_k,
                                        focus=req.focus, stage=req.stage,
-                                       gaps=[])
+                                       mode=req.mode, strict_talk=True, gaps=[])
+            if not (result or {}).get("talk_materials"):
+                return fail(503, "TALK_RETRIEVAL_EMPTY", "本环节话术检索失败，本次不出题")
             scene = "interview"
         elif req.agent == "coach" and req.intent == "docs":
             # 官方文档路：learning_doc 索引 + 固定链接表双保险；stacks 只作查询扩展。
@@ -196,7 +198,7 @@ def llm_route(req: LLMRequest, request: Request):
             return fail(400, code, "个人 API 配置不合法，请到个人空间检查")
         if not conn and not llm.qwen_gate()["can_call_chat"]:
             return fail(503, "LLM_NOT_ENABLED",
-                        "未配置个人 API 且服务端 qwen 未启用；已自动降级到离线规则引擎")
+                        "未配置个人 API 且服务端 qwen 未启用；本次生成未完成")
         return fail(502, code, "模型调用未成功，已切换到离线演示模式")
     except ValidationError:
         return fail(502, "SCHEMA_VALIDATION_FAILED", "模型输出未通过结构化校验，已切换到离线演示模式")

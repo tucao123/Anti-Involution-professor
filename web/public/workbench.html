@@ -550,7 +550,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
               </button>
             </div>
             <div id="rpModelStatus" class="dim" style="font-size:11px;line-height:1.7;margin-top:10px">正在检测模型就绪状态…</div>
-            <label class="consent" id="rpConsentRow" style="margin:8px 0 0;display:none"><input type="checkbox" id="rpConsent"><span>同意发送去标识化正文（不含姓名与联系方式）</span></label>
+            <label class="consent" id="rpConsentRow" style="margin:8px 0 0;display:none"><input type="checkbox" id="rpConsent"><span>同意发送去标识化正文</span></label>
           </div>
           <div class="card">
             <div class="meta" style="margin-bottom:12px">② 填写或解析简历</div>
@@ -627,7 +627,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
           <div class="eyebrow">03 / 定向学习</div>
           <h1>定向学习</h1>
           <div class="card">
-            <p class="muted" style="font-size:12px;line-height:1.7;margin:0 0 14px">学习方向综合你的岗位方向、项目经历与岗位样本生成。洞察提炼的缺口会自动作为参考，无需重复填写。</p>
+            <p class="muted" style="font-size:12px;line-height:1.7;margin:0 0 14px">学习方向只按当前填写的目标岗位、项目经历与现场检索的岗位样本生成；想补的技能填在下面，留空也能生成。</p>
             <div class="field"><label>补充想学的技能（选填）</label><input type="text" id="lrGaps" placeholder="如 Python、SQL；留空则按岗位与项目综合生成"></div>
             <div class="field"><label>目标岗位</label><input type="text" id="lrGoal" placeholder="例：数据分析实习"></div>
             <button class="btn btn-ink geo" id="lrGen">生成技术栈学习方向 ↗</button>
@@ -1351,7 +1351,7 @@ $('#insRun').onclick=async()=>{
     const freq=quad.slice(0,10).map(x=>'<div class="req"><div class="q"><b>'+esc(x.n)+'</b></div>'+
       '<div><span class="tag '+(x.d>=60?'ok':'')+'">'+esc(studyPriority(x.n,x.d))+'</span>'+
       '<span class="tag">'+(x.d>=60?'样本里常出现':'样本里偶尔出现')+'</span></div></div>').join('')||'<p class="muted">样本未命中技能词。</p>';
-    // 缺口提炼数量只作一行淡提示；完整清单不再在洞察页重复展示，避免与定向学习抢戏
+    // 缺口提炼数量只作一行淡提示；仅用于面试反馈/报告复盘，不参与定向学习生成
     const gapCount=(INSIGHT.gaps||[]).filter(Boolean).length;
     const ev=evidence?('<div class="card"><div class="meta" style="margin-bottom:14px">三级权重逐条对照 · '+esc(evidence.total)+' 条</div>'+
       evidence.requirements.map(r=>'<div class="req"><div class="q">'+esc(r.requirement)+'<div class="why">'+esc(r.explanation)+'</div></div>'+
@@ -1373,7 +1373,7 @@ $('#insRun').onclick=async()=>{
       ctxCard+ragCard+
       (expert&&expert.data?'<div class="card"><div class="meta" style="margin-bottom:12px">专家解读</div>'+
         '<p style="font-size:14px;line-height:1.9">'+esc(expert.data.reading||'')+'</p>'+
-        (gapCount?'<p class="muted" style="font-size:12px;margin-top:12px">已提炼 '+gapCount+' 项能力缺口，生成学习方向时会自动参考 → 定向学习</p>':'')+'</div>':'')+
+        (gapCount?'<p class="muted" style="font-size:12px;margin-top:12px">已提炼 '+gapCount+' 项能力缺口，仅用于模拟面试的反馈与复盘。</p>':'')+'</div>':'')+
       '<div class="card"><div class="meta" style="margin-bottom:14px">岗位能力</div>'+freq+'</div>'+
       ev+
       (meta.source?'<div class="card"><div class="meta" style="margin-bottom:12px">样本来源</div>'+
@@ -1716,37 +1716,34 @@ function exportLearningMd(){
   toast('已导出 Markdown');
 }
 $('#lrGen').onclick=async()=>{
-  // 手动填的技能优先；留空时静默取洞察提炼的缺口作幕后参考，界面不重复展示
-  const manual=($('#lrGaps').value||'').split(/[,，、\n]+/).map(s=>s.trim()).filter(Boolean);
-  const gaps=manual.length?manual:((INSIGHT&&INSIGHT.gaps)||[]).slice(0,8).map(x=>String(x||'').trim()).filter(Boolean);
+  // 只按当前输入框生成：不读洞察缓存的缺口 / 岗位 / 上下文 / 素材快照，
+  // 避免同一份简历重做一次洞察就换一批内容。补学缺口只在面试反馈/报告复盘用。
+  const gaps=($('#lrGaps').value||'').split(/[,，、\n]+/).map(s=>s.trim()).filter(Boolean).slice(0,6);
   const btn=$('#lrGen');
-  // 缺口可留空：做过洞察就静默用洞察缺口；没做过时，只要填了岗位字段也能按岗位方向给技术栈。
-  if(!gaps.length&&!hasRealInsightInput()){
+  // 缺口可留空：只要填了目标岗位或洞察参数，就能按岗位与项目综合生成。
+  if(!gaps.length&&!hasRealInsightInput()&&!$('#lrGoal').value.trim()){
     $('#lrResult').innerHTML='<div class="card"><div class="meta" style="margin-bottom:12px">还缺少可用于匹配的信息</div>'+
-      '<div class="dim">请先填写岗位信息或生成洞察缺口。</div></div>';
-    toast('请先填写岗位信息，或在「洞察对齐」生成缺口');return;
+      '<div class="dim">请先填写目标岗位，或在上方填几项想学的技能。</div></div>';
+    toast('请先填写目标岗位或想学的技能');return;
   }
   btn.disabled=true;
   const stop=stageProgress(btn,['① 正在匹配岗位方向…','② 正在检索技术栈素材…','③ 正在生成学习路径…']);
-  const goal=$('#lrGoal').value.trim()||(INSIGHT&&INSIGHT.role)||$('#insTargetRole').value.trim()||'目标岗位';
+  const goal=$('#lrGoal').value.trim()||$('#insTargetRole').value.trim()||'目标岗位';
   try{
-    // 岗位证据优先复用洞察那次检索；没有就按当前岗位字段现场检索一次（只为匹配依据，不写库、不落盘）
-    let mats=(INSIGHT&&INSIGHT.materials||[]).slice(0,6);
-    if(!mats.length){
-      try{
-        const ctx=await api('/api/expert/context',{agent:'insight',target_role:goal.slice(0,80),
-          major:String((INSIGHT&&INSIGHT.major)||$('#insMajor').value.trim()||'').slice(0,80),
-          skills:(Array.isArray(INSIGHT&&INSIGHT.skills)?INSIGHT.skills:parsedSkillNames())
-            .map(x=>String((x&&x.name)||x||'').trim()).filter(Boolean).slice(0,20),
-          experience:$('#insResume').value.trim().slice(0,1200), focus:gaps.slice(0,3).join('、').slice(0,120), top_k:4});
-        mats=(ctx.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-      }catch(e){mats=[];toast(ragNotice(e,'学习'))}
-    }
+    // 每次都按当前岗位 / 项目字段现场检索一次作为依据（只为匹配依据，不写库、不落盘），不复用洞察快照
+    let mats=[];
+    try{
+      const ctx=await api('/api/expert/context',{agent:'insight',target_role:goal.slice(0,80),
+        major:$('#insMajor').value.trim().slice(0,80),
+        skills:parsedSkillNames().map(x=>String((x&&x.name)||x||'').trim()).filter(Boolean).slice(0,20),
+        experience:$('#insResume').value.trim().slice(0,1200), focus:gaps.slice(0,3).join('、').slice(0,120), top_k:4});
+      mats=(ctx.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
+    }catch(e){mats=[];toast(ragNotice(e,'学习'))}
     let data=null;
     try{
       const r=await api('/api/llm',{task:'learning_path',payload:{
-        gaps:gaps.slice(0,6), role:goal.slice(0,80),
-        career_context:(INSIGHT&&INSIGHT.career_context)||expertContextFromInputs(),
+        gaps:gaps, role:goal.slice(0,80),
+        career_context:expertContextFromInputs(),
         materials:mats}});
       data=r&&r.data;
     }catch(e){
@@ -1776,14 +1773,18 @@ $('#lrGen').onclick=async()=>{
 
 /* ---- 03 模拟面试（四阶段 · 面试专家 agent：岗位索引 + 话术索引双路重排） ---- */
 let IV={mode:'standard',stage:0,stages:['自我介绍','项目追问','压力面','反问'],sid:null,qa:[],ack:false,materials:[],jobMats:[],talkMats:[],ivCtx:null,gaps:[],submitting:false};
-const STAGE_Q={
-  standard:['请用一分钟做自我介绍，重点讲与目标岗位相关的经历。','说说你简历里最相关的项目，你具体负责什么？','如果重来，你会怎么改进这个项目？','你还有什么想问我们的？'],
-  pressure:['你凭什么觉得自己适合这个岗位？','你项目里的数据结果有什么证据？别泛泛而谈。','你的方案失败了怎么办？你承担什么责任？','最后，你有什么问题？']
-};
 $$('.iv-mode').forEach(b=>b.onclick=()=>{
   IV.mode=b.dataset.mode;
   $$('.iv-mode').forEach(x=>{x.classList.toggle('on',x===b);x.style.background=x===b?'var(--acid)':'transparent';x.style.color=x===b?'var(--acid-ink)':''});
 });
+function ivFail(where,e){
+  const msg=(e&&e.message)||'未知错误';
+  ivStage('');
+  $('#ivResult').insertAdjacentHTML('beforeend','<div class="card"><div class="meta">'+esc(where)+'未完成</div>'+
+    '<div class="dim">'+esc(msg)+'</div>'+
+    '<div class="dim" style="font-size:11px;color:var(--gray)">本次不出题、不生成兜底内容；请修复后重试。</div></div>');
+  toast(where+'未完成：'+msg);
+}
 $('#ivStart').onclick=async()=>{
   if(!$('#ivAck').checked){toast('请先勾选用途确认');return}
   if(isSampleCopy($('#ivProj'))){toast('"你的真实项目"里是示例文字，请换成你自己的项目再开始');return}
@@ -1791,54 +1792,50 @@ $('#ivStart').onclick=async()=>{
   const role=$('#ivRole').value.trim()||'目标岗位', proj=$('#ivProj').value.trim();
   // 补学缺口只在反馈/报告里复盘，不进检索与出题；出题只看简历/岗位事实。
   IV.gaps=((INSIGHT&&INSIGHT.gaps)||[]).slice(0,8).map(x=>String(x||'').trim()).filter(Boolean).map(x=>x.slice(0,80));
-  const ivSkills=parsedSkillNames().slice(0,20);
   IV.stage=0;IV.qa=[];IV.sid=null;IV.ack=true;IV.materials=[];IV.jobMats=[];IV.talkMats=[];IV.ivCtx=null;
   $('#ivResult').innerHTML='';
   if(IV.submitting)return;                       // 防连点：上一轮面试尚未就绪
   IV.submitting=true;
-  const btn=$('#ivStart');btn.disabled=true;btn.textContent='① 正在检索岗位证据…';
-  toast('正在准备面试…');
+  const btn=$('#ivStart');btn.disabled=true;btn.textContent='① 正在检索本环节话术…';
   try{
-    // 面试专家 RAG：岗位信息索引 + 面试话术索引，各自召回重排后合并给面试 agent
-    // 检索只按岗位/项目事实，不按补学清单召回，避免把非简历内容变成必问题。
-    let ctx=null;
-    try{
-      // 后端 expert/context 对字段有上限（focus 120 / role 80 / major 80 / stage 60），
-      // 项目框常直接粘贴整段经历，必须在这里截断，否则请求会被 400 拒绝并误报「素材检索失败」。
-      ctx=await api('/api/expert/context',{
-        agent:'interview', target_role:role.slice(0,80),
-        major:$('#insMajor').value.trim().slice(0,80),
-        skills:ivSkills,
-        experience:(proj||expertContextFromInputs()).slice(0,600),
-        focus:(proj||role).slice(0,120), stage:String(IV.stages[0]||'').slice(0,60), top_k:4});
-    }catch(e){toast(ragNotice(e,'面试'))}
-    // 检索不可用不阻断出题：fallback 题目仍在，但必须明确告诉用户少了哪路素材。
-    IV.ivCtx=ctx;
-    IV.jobMats=(ctx&&ctx.job_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-    IV.talkMats=(ctx&&ctx.talk_materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-    IV.materials=(ctx&&ctx.materials||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
-    $('#ivResult').insertAdjacentHTML('afterbegin','<div class="card" style="font-size:11px;color:var(--gray)">检索：岗位 '+IV.jobMats.length+' 条 / 话术 '+IV.talkMats.length+' 条'+(ctx?'':' · 未启用素材检索')+'</div>');
-    // 首题与 RAG 同在锁内生成，期间按钮保持禁用，连点不会起多轮面试
-    btn.textContent='② 正在生成首题…';
+    // 每题在 drawIvQuestion 内按当前 stage/mode 重新检索；检索或出题失败一律明确报错，不出兜底题。
     await drawIvQuestion(role,proj);
     toast('首题已生成，请在下方作答');
-  }catch(e){toast('面试准备未完成，请重试');}
+  }catch(e){ivFail('首题',e)}
   finally{btn.disabled=false;btn.textContent='开始面试 ↗';IV.submitting=false}
 };
 async function drawIvQuestion(role,proj){
   const stageName=IV.stages[IV.stage];
+  const mode=IV.mode==='pressure'?'pressure':'standard';
+  const mapMats=list=>(list||[]).map(m=>({title:m.title,text:String(m.text||'').slice(0,180),kind:m.kind,score:m.score,source_id:m.source}));
+  ivStage('正在检索第 '+(IV.stage+1)+' / 4 题 · '+stageName+' 的话术…');
+  let ctx;
+  try{
+    ctx=await api('/api/expert/context',{
+      agent:'interview', target_role:role.slice(0,80),
+      major:$('#insMajor').value.trim().slice(0,80),
+      skills:parsedSkillNames().slice(0,20),
+      experience:(proj||expertContextFromInputs()).slice(0,600),
+      focus:(proj||role).slice(0,120), stage:stageName.slice(0,60),
+      mode:mode, top_k:4});
+  }catch(e){throw new Error('话术检索失败：'+((e&&e.message)||'unknown')+(e&&e.code?'（'+e.code+'）':''))}
+  if(!(ctx&&(ctx.talk_materials||[]).length))throw new Error('话术检索失败：本环节未召回到可用话术，不出兜底题');
+  IV.ivCtx=ctx;
+  IV.jobMats=mapMats(ctx.job_materials);
+  IV.talkMats=mapMats(ctx.talk_materials);
+  IV.materials=mapMats(ctx.materials);
+  $('#ivResult').insertAdjacentHTML('beforeend','<div class="card" style="font-size:11px;color:var(--gray)">第 '+(IV.stage+1)+' 题检索：岗位 '+IV.jobMats.length+' 条 / 话术 '+IV.talkMats.length+' 条 · '+esc(stageName)+' · '+esc(mode==='pressure'?'压力面':'标准面')+'</div>');
   ivStage('正在生成第 '+(IV.stage+1)+' / 4 题 · '+stageName+'…');
-  const fallback=STAGE_Q[IV.mode][IV.stage]||stageName;
-  let q=fallback;
-  if(IV.stage===0)q=fallback+'（'+role+'）';
+  let q='';
   try{
     const d=await api('/api/llm',{task:'interview_question',payload:{
-      stage:stageName, mode:IV.mode==='pressure'?'pressure':'standard', role:role.slice(0,40),
+      stage:stageName, mode:mode, role:role.slice(0,40),
       project:String(proj||'').slice(0,600),
       last_answer:IV.qa.length?IV.qa[IV.qa.length-1].a.slice(0,200):'',
       materials:IV.materials}});
-    if(d&&d.data&&d.data.question)q=d.data.question;
-  }catch(e){}
+    q=(d&&d.data&&d.data.question)||'';
+  }catch(e){throw new Error('出题失败：'+((e&&e.message)||'unknown')+(e&&e.code?'（'+e.code+'）':''))}
+  if(!q)throw new Error('出题失败：模型未返回题目，不出兜底题');
   ivStage('');
   // 用 beforeend 追加而非 innerHTML+=：后者会重建整段 DOM，把上一题绑定的事件处理器全部丢掉。
   // 每题改用 class 而不是重复 id：重复 id 会让 querySelector 永远命中第一题的按钮/输入框。
@@ -1868,9 +1865,10 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
   try{
     try{
       fb=await api('/api/llm',{task:'answer_feedback',payload:{question:q.slice(0,200),answer:ans.slice(0,400),project:String($('#ivProj').value||'').trim().slice(0,600),mode:IV.mode,gaps:IV.gaps,materials:IV.materials}});
-    }catch(e){fb=null}
-    const feedback=fb&&fb.data?fb.data.feedback:'已记录。这句话还缺一个你自己做出的结果，补上才站得住。';
-    const tip=fb&&fb.data?fb.data.tip:'下一题试着说清你当时的判断依据。';
+    }catch(e){throw new Error('逐题反馈失败：'+((e&&e.message)||'unknown')+(e&&e.code?'（'+e.code+'）':''))}
+    if(!(fb&&fb.data&&fb.data.feedback))throw new Error('逐题反馈失败：模型未返回反馈，不出兜底内容');
+    const feedback=fb.data.feedback;
+    const tip=fb.data.tip||'';
     // 四维分数以服务端校验后的 scores 为准；来源 local 表示模型未给分、由本地规则补齐。
     const rawScores=Array.isArray(fb&&fb.data&&fb.data.scores)?fb.data.scores.map(s=>({
       dimension:String((s&&s.dimension)||''),
@@ -1897,7 +1895,8 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
     }else{
       await finishIv();
     }
-  }finally{
+  }catch(e){ivFail('面试流程',e)}
+  finally{
     IV.submitting=false;                         // 无论成败都解锁，避免异常导致永久卡死
   }
 }
@@ -1905,10 +1904,11 @@ async function finishIv(){
   ivStage('正在生成面试报告（4 题已答完）…');
   let report=null;
   try{report=await api('/api/llm',{task:'report',payload:{role:($('#ivRole').value.trim()||'目标岗位').slice(0,80),project:String($('#ivProj').value||'').trim().slice(0,600),turns:IV.qa.length,mode:IV.mode,gaps:IV.gaps,materials:IV.materials,
-    qa:IV.qa.map(x=>({q:String(x.q||'').slice(0,120),a:String(x.a||'').slice(0,120),scores:x.scores||[],score_source:x.score_source||'model'}))}})}catch(e){report=null}
+    qa:IV.qa.map(x=>({q:String(x.q||'').slice(0,120),a:String(x.a||'').slice(0,120),scores:x.scores||[],score_source:x.score_source||'model'}))}})}catch(e){ivStage('');throw new Error('面试报告失败：'+((e&&e.message)||'unknown')+(e&&e.code?'（'+e.code+'）':''))}
   ivStage('');
-  const advice=report&&report.data?report.data.advice:['结构：每题按背景→动作→结果三段讲。','证据：给一个可核对的产出或指标。','复盘：准备一条你主动收敛范围的判断。'];
-  const anchors=report&&report.data?report.data.anchors:['把「负责数据分析」改成「用 SQL 汇总三个月订单，输出区域看板」。'];
+  if(!(report&&report.data&&(report.data.advice||[]).length))throw new Error('面试报告失败：模型未返回建议，不出兜底内容');
+  const advice=report.data.advice;
+  const anchors=report.data.anchors||[];
   IV.report={advice:advice.slice(0,6),anchors:anchors.slice(0,5),at:Date.now()};
   // 汇总优先用服务端按校验后 scores 算出的结果，报告接口失败时本地兜底再算一次。
   const summary=report&&report.data&&report.data.score_summary?report.data.score_summary:ivSummary(IV.qa);

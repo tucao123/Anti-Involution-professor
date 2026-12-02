@@ -83,7 +83,9 @@ def structured_call(task: str, system_prompt: str, instruction: str, payload: di
     try:
         # 外发闸门：与 legacy 同一套 PII/C 级拦截，绝不绕过
         llm.assert_outbound_safe(payload)
-        model = build_chat_model(cred, temperature=0.25 if task in ("insight", "learning_path") else 0.4)
+        # learning_path 固定 0 温度：输入锚定后同输入必须同输出，避免同一简历每次换一批内容
+        model = build_chat_model(cred, temperature=(
+            0.0 if task == "learning_path" else (0.25 if task == "insight" else 0.4)))
         # json_schema = OpenAI Structured Output API：schema 由服务端强制，
         # 返回的是 Pydantic 实例（而非靠 prompt 约定的 json_mode）。
         structured = model.with_structured_output(schema, method="json_schema")
