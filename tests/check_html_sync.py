@@ -139,6 +139,13 @@ def main() -> int:
               "已记录。这句话还缺" not in text and
               "结构：每题按背景" not in text,
               "仍有静默兜底或固定内容")
+        # 切页动画：go() 内部写 hash 走 pushState，不触发 hashchange，
+        # 避免内部导航被 hashchange 处理器提前收遮罩 / 提前解锁 animating。
+        check("切页动画内部导航用 pushState，不触发 hashchange",
+              "if(location.hash.slice(1)!==id)history.pushState(null,'','#'+id)" in text and
+              "if(location.hash.slice(1)!==id)location.hash=id" not in text and
+              "window.addEventListener('hashchange'" in text,
+              "go() 写 hash 又触发 hashchange，过场遮罩会被提前收起")
         node = shutil.which("node")
         if node:
             scripts = "\n".join(re.findall(r"<script[^>]*>(.*?)</script>", text, re.S))

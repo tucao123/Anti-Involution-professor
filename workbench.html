@@ -1073,7 +1073,9 @@ function go(id){
     // 用户在动画中导航过：放弃本次渲染，但必须自己收起遮罩并解锁，
     // 否则 hashchange 可能因 id===view 提前 return，导致两层都不清理、遮罩永久卡死。
     if(now!==expected&&now!==id){finish();return;}
-    try{applyView(id);if(location.hash.slice(1)!==id)location.hash=id}
+    // 用 pushState 而非 location.hash 赋值：同样更新地址栏并保留前进/后退历史，
+    // 但不触发 hashchange，避免内部导航被 hashchange 处理器提前收遮罩、提前解锁 animating。
+    try{applyView(id);if(location.hash.slice(1)!==id)history.pushState(null,'','#'+id)}
     catch(err){console.error('[go] render failed:',err);toast('页面渲染出错，已恢复')}
     setTimeout(finish,90)},450);
 }

@@ -8,7 +8,7 @@
 
 - 后端：FastAPI BFF（`server.py` + `routers/`），单进程即可运行。
 - 前端：`workbench.html`（功能页面）+ `login.html`（登录），无构建步骤。
-- 解析：本机 Qwen3-VL 视觉模型，简历图片 / PDF / DOCX 不出机。
+- 解析：本机 Qwen3-VL 视觉模型。本机运行时简历图片 / PDF / DOCX 不出机；公网部署经 SSH 反向隧道把请求送回本机推理，图片会先上传到服务器再回本机，详见[部署方案 §13](服务器部署方案-20261201.md)。
 - 智能：专家 Agent（LangGraph）+ RAG 混合检索，用户自带 LLM 或服务端可选 LLM。
 - 数据：账号存本地加密文件或 PostgreSQL；向量库 Qdrant Cloud，缺服务时本地降级。
 - 定位：仅用于研究与学习，不得用于任何商业行为（见 `usage_policy.py`）。
@@ -86,7 +86,7 @@ sudo docker compose --profile vlm-tunnel up -d --build api vlm-relay
 
 | 步骤 | 前端 | 后端 | 关键约束 |
 |---|---|---|---|
-| 简历润色 | 粘贴文本或拖入图片 / PDF / DOCX 解析 | `/api/local-vlm/extract`、`/api/resume-polish`、`/api/resume-export` | 原文不出机；只润色不编造；事实闸门拦截输入没有的数字 / 年份 / 专名 |
+| 简历润色 | 粘贴文本或拖入图片 / PDF / DOCX 解析 | `/api/local-vlm/extract`、`/api/resume-polish`、`/api/resume-export` | 本机模式原文不出机；公网模式图片经跳板先上传服务器再回本机推理；只润色不编造；事实闸门拦截输入没有的数字 / 年份 / 专名 |
 | 洞察对齐 | 要求—证据三态对照 | `/api/market`、`/api/jtbd/*`、`/api/insight/context` | 有证据 / 待核实 / 明确缺口 / 未知四态；无百分比总分；每条可反驳 |
 | 定向学习 | 岗位学习路径图 | `/api/expert/context`、`learning_links.py` | 只给 2–8 个技术栈方向与学习顺序，官方文档链接查固定字典；不排周次、不点名课程 |
 | 模拟面试 | 四阶段出题 / 反馈 / 报告 | `/api/hybrid/search` + 面试 Agent | 只传向量库 D 级脱敏片段；LLM 不可用时回退固定题 |
@@ -159,7 +159,7 @@ sudo docker compose --profile vlm-tunnel up -d --build api vlm-relay
 
 ### 2.8 隐私与合规
 
-- C 级用户数据（JD / 简历 / OCR）默认不出本机：`ALLOW_CLOUD_FOR_USER_DATA=false`。
+- C 级用户数据（JD / 简历 / OCR）默认不外发到第三方 LLM / 向量库：`ALLOW_CLOUD_FOR_USER_DATA=false`。公网部署走跳板时，图片解析请求会先上传服务器再经隧道回本机推理，见[部署方案 §13](服务器部署方案-20261201.md)。
 - 原文不落盘、不进向量库；审计只记哈希链；支持一键删除。
 - 跨会话画像按身份 hash 隔离、只存摘要、可清除；学习方向勾选只存本机 `localStorage`。
 - 回执闸门 `approval_gate.py`：编号 / 出具方 / 有效期 / 范围双闸门，只读、无自我授权入口。
