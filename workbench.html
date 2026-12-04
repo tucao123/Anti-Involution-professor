@@ -199,7 +199,10 @@ h2{font-size:clamp(26px,3vw,40px);font-weight:900;letter-spacing:-.04em;margin-b
 .btn-ghost:hover{background:var(--ink);color:#fff}
 /* 解析按钮 = 选文件 / 拖放 / 解析 三合一 */
 .parse-drop{position:relative;min-height:64px;flex:1 1 320px;flex-direction:column;align-items:flex-start;gap:3px;
-  text-transform:none;letter-spacing:0;border-style:dashed;padding:12px 20px;line-height:1.45}
+  text-transform:none;letter-spacing:0;border-style:dashed;padding:12px 20px;line-height:1.45;overflow:hidden}
+.parse-drop .pd-bar{position:absolute;left:0;bottom:0;height:4px;width:0;background:currentColor;
+  opacity:.85;transition:width .38s linear;pointer-events:none}
+.parse-drop.parsing .pd-sub{color:inherit}
 .parse-drop .pd-main{font-size:11px;font-weight:900;letter-spacing:.08em}
 .parse-drop .pd-sub{font-size:10px;font-weight:600;color:var(--gray);letter-spacing:0}
 .parse-drop:hover .pd-sub{color:inherit}
@@ -560,6 +563,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);cursor:point
               <button class="btn btn-ghost geo parse-drop" id="inParse" type="button" title="选择文件或拖放">
                 <span class="pd-main" id="inParseMain">解析 ↗</span>
                 <span class="pd-sub" id="inParseSub">图片 / PDF / DOCX ≤10MB</span>
+                <span class="pd-bar" id="inParseBar" aria-hidden="true"></span>
                 <span class="pd-clear" id="inClearFile" title="清除已选文件" style="display:none">×</span>
               </button>
             </div>
@@ -1188,9 +1192,17 @@ function rpRender(data,snapshot=true){RP.diagnostics=data.diagnostics||[];
   const gaps=RP.diagnostics.filter(d=>!d.actionable).map(d=>d.suggestion).slice(0,6);
   if(gaps.length){INSIGHT={gaps:gaps,source:'简历润色诊断',role:$('#rpRole').value.trim(),
     major:$('#insMajor').value.trim(),at:Date.now()};syncLearning();}
+  // 话术生效可见：召回 / 采纳张数直接写在结果卡，避免「用了话术却看不出来」。
+  // 归因由服务端 _card_attribution 给出（agent 声明或骨架相似度），前端只展示不改动。
+  const recalled=(data.recalled_cards||[]).length, applied=(data.applied_cards||[]).length;
+  const phraseLine=recalled
+    ? '<div class="dim" style="margin-top:10px;font-size:11px">表达范式：召回 '+recalled+' 张 · 采纳 '+applied+' 张'+
+      (applied?'（'+(data.applied_cards||[]).map(esc).join(' / ')+'）':'（未命中骨架，本次按原文事实表达）')+'</div>'
+    : '';
   // 输出只保留：导出 DOCX 按钮 + 版本快照；其它按钮与文本一律不显示。
   $('#rpResult').innerHTML='<div class="card" style="margin-top:16px">'+
     '<button class="btn btn-acid geo" id="rpDocx" type="button">导出 DOCX ↗</button>'+
+    phraseLine+
     '<div class="dim" style="margin-top:12px;font-size:11px">版本快照（最近 '+RP_MAX_VERSIONS+' 版）：'+
     RP.versions.map((_,i)=>'<button class="rp-ver'+(i===RP.version?' on':'')+'" data-i="'+i+'" style="margin-right:6px">第 '+(RP.versionBase+i+1)+' 版</button>').join('')+'</div></div>';
   $$('.rp-ver').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.i);rpFill(RP.versions[i].fields);RP.version=i;
@@ -1575,8 +1587,37 @@ const IMG_EXT_MIME={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'ima
 let pickedFile=null;
 const PD_MAIN_DEFAULT='解析 ↗';
 const PD_SUB_DEFAULT='图片 / PDF / DOCX ≤10MB';
+/* 按钮内进度条：解析接口是单次同步请求，后端不报百分比，这里按阶段估算——
+   读文件/压缩 → 上传 → 模型识别（渐近逼近 88%，冷启动会在此多等一会）→ 收到结果 100%。
+   只在按钮上给可见反馈，不冒充后端真实进度；参数错误/失败时归零，由 inNote 说明原因。 */
+let pdTimer=null,pdParsing=false;
+function pdSet(pct,sub){
+  const bar=$('#inParseBar');if(!bar)return;
+  const n=Math.max(0,Math.min(100,Math.round(pct)));
+  bar.style.width=n+'%';
+  $('#inParseMain').textContent='解析中 '+n+'%';
+  if(sub)$('#inParseSub').textContent=sub;
+}
+function pdTick(to,sub){
+  if(pdTimer)clearTimeout(pdTimer);
+  const step=()=>{
+    const cur=parseFloat($('#inParseBar').style.width)||0;
+    if(cur>=to)return;
+    pdSet(Math.min(cur+Math.max(0.6,(to-cur)*0.12),to),sub);
+    pdTimer=setTimeout(step,420);
+  };
+  step();
+}
+function pdEnd(){
+  if(pdTimer){clearTimeout(pdTimer);pdTimer=null}
+  pdParsing=false;
+  const btn=$('#inParse');btn.classList.remove('parsing');btn.disabled=false;
+  $('#inParseBar').style.width='0';
+  pdSetFile(pickedFile);
+}
 function pdSetFile(f){
   pickedFile=f||null;
+  if(pdParsing)return;
   if(pickedFile){
     $('#inParseMain').textContent='解析 ↗ · '+pickedFile.name;
     $('#inParseSub').textContent=(pickedFile.size/1024/1024).toFixed(2)+' MB';
@@ -1592,31 +1633,45 @@ async function runParse(file){
   const btn=$('#inParse');
   const text=$('#inText').value.trim();
   if(!file&&text.length<12){inNote('请粘贴文本或选择文件');return}
-  btn.disabled=true;inNote('识别中…');
+  if(pdParsing)return;
+  // 参数不合法时不进入解析态：按钮保持原状，只给一行说明，不留半截进度条
+  if(file){
+    if(file.size>10*1024*1024){inNote('文件超过 10 MB');return}
+    if(!ACCEPT_RE.test(file.name||'')){inNote('只支持 PNG / JPG / WEBP / BMP 图片或 PDF / DOCX');return}
+    const isImage=IMG_MIME_RE.test(file.type||'')||/\.(png|jpe?g|webp|bmp)$/i.test(file.name);
+    if(!isImage&&!/\.(pdf|docx)$/i.test(file.name)){inNote('只支持 PNG / JPG / WEBP / BMP 图片或 PDF / DOCX');return}
+  }
+  pdParsing=true;btn.classList.add('parsing');btn.disabled=true;
+  $('#inClearFile').style.display='none';
+  pdSet(4,'读取文件…');inNote('识别中…');
   try{
     let body;
     if(file){
-      if(file.size>10*1024*1024){inNote('文件超过 10 MB');return}
-      if(!ACCEPT_RE.test(file.name||'')){inNote('只支持 PNG / JPG / WEBP / BMP 图片或 PDF / DOCX');return}
       const isImage=IMG_MIME_RE.test(file.type||'')||/\.(png|jpe?g|webp|bmp)$/i.test(file.name);
       if(isImage){
         const {b64,mime}=await prepareImageB64(file);
         body={mode:'image',image_base64:b64,image_mime:mime};
-      }else if(/\.(pdf|docx)$/i.test(file.name)){
+      }else{
         const b64=await readAsB64(file);
         body={mode:'file',file_base64:b64,file_name:file.name};
-      }else{inNote('只支持 PNG / JPG / WEBP / BMP 图片或 PDF / DOCX');return}
+      }
     }else{
       body={mode:'text',text};
     }
     Object.assign(body,rpModeOpts());
+    pdSet(18,file?'文件已读取 · 模型识别中…':'模型识别中…');
+    pdTick(88,file?'文件已读取 · 模型识别中…':'模型识别中…');
     const d=await api('/api/local-vlm/extract',body);
     const pcred=d.llm_status&&d.llm_status.api&&d.llm_status.api.credential;
     const n=applyParsedData(d,d.model_mode==='api'?
       (pcred==='owner'?'项目方 API 解析':pcred==='user'?'个人 API 解析':'线上 API 解析'):'本机模型解析');
+    pdSet(100,'识别完成');
     inNote(n?'已提取 '+n+' 类字段，请核对。':'未命中字段，请检查内容或换更清晰的图片。');
-  }catch(e){inNote('解析失败：'+(e&&e.message||'unknown')+(e&&e.code?'（'+e.code+'）':''))}
-  finally{btn.disabled=false}
+  }catch(e){
+    pdSet(0,'识别失败');
+    inNote('解析失败：'+(e&&e.message||'unknown')+(e&&e.code?'（'+e.code+'）':''));
+  }
+  finally{setTimeout(pdEnd,900)}
 }
 // 点按钮：已选文件→解析文件；无文件有文本→解析文本；都没有→打开文件选择器
 $('#inParse').onclick=()=>{

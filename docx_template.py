@@ -50,6 +50,11 @@ _BODY_MARKER = re.compile(r"(?:技术栈|项目简介|项目描述|核心职责|
 _STACK_BLOCK = re.compile(
     r"技术栈\s*[:：]\s*(?P<stack>.+?)\s*"
     r"(?=(?:项目简介|项目描述|项目概述|核心职责|工作职责|岗位职责|职责)\s*[:：]|$)", re.S)
+# 项目正文的语义段标签：「技术栈 / 项目简介 / 核心职责」等，另起一段。
+_BODY_SECTION = re.compile(
+    r"(技术栈|项目简介|项目描述|项目概述|工作内容|核心职责|工作职责|岗位职责|职责)\s*[:：]")
+# 职责编号条目：「1、做了什么」「2. 负责什么」（顿号 / 全角点，排除小数）。
+_BODY_ITEM = re.compile(r"(?:(?<=\s)|^)(\d{1,2})\s*[、．](?!\d)")
 
 
 class DocxUnavailable(RuntimeError):
@@ -259,6 +264,43 @@ def _split_project(value: Any) -> tuple[str, str] | None:
     return (name + " " + time if time else name), body
 
 
+def split_project_body(body: str) -> list[tuple[str, bool]]:
+    """把项目正文按通用语义标记拆成多段，返回 ``(文本, 是否编号条目)``。
+
+    规则对所有项目的正文一视同仁，不针对某份简历的具体字段：
+      - 「技术栈：/ 项目简介：/ 核心职责：」等标签 → 各自另起一段；
+      - 一段里出现 2 个以上「1、2、3、」编号 → 每条职责独立成段并标记缩进；
+      - 没有语义标记的简单描述 → 保持单段，兼容原有排版。
+    """
+    text = str(body or "").strip()
+    if not text:
+        return []
+    marks = list(_BODY_SECTION.finditer(text))
+    chunks: list[tuple[str, str]] = []  # (正文, 标签前缀)
+    if marks:
+        for index, mark in enumerate(marks):
+            start = mark.end()
+            end = marks[index + 1].start() if index + 1 < len(marks) else len(text)
+            chunks.append((text[start:end].strip(), mark.group(0)))
+    else:
+        chunks.append((text, ""))
+
+    result: list[tuple[str, bool]] = []
+    for chunk, label in chunks:
+        items = list(_BODY_ITEM.finditer(chunk))
+        if len(items) >= 2:
+            # 标签自己的引导语（编号前的文字）单独成段，例如「核心职责：」
+            lead = chunk[:items[0].start()].strip()
+            if lead:
+                result.append((label + lead, False))
+            for item_index, item in enumerate(items):
+                end = items[item_index + 1].start() if item_index + 1 < len(items) else len(chunk)
+                result.append((chunk[item.start():end].strip(), True))
+        elif chunk:
+            result.append((label + chunk, False))
+    return result or [(text, False)]
+
+
 def set_run_text(run: Any, text: str) -> None:
     """只替换 run 内的 w:t 文本，保留同 run 的 VML / DrawingML 版式组件。
 
@@ -351,6 +393,20 @@ def _tighten_project_body(paragraph: Any) -> None:
     from docx.shared import Cm
     paragraph.paragraph_format.space_before = Cm(0.175)
     paragraph.paragraph_format.space_after = Cm(0)
+
+
+def _indent_project_item(paragraph: Any) -> None:
+    """编号职责条目：标准悬挂缩进——编号与正文左对齐，换行文字缩进。
+
+    以段落继承模板的左缩进为基准，绝不硬编码绝对值：否则编号首行会被推到
+    页边距外被裁掉（只剩顿号）、整段还会比项目名/技术栈靠左，看起来没对齐。
+    """
+    from docx.shared import Pt
+    fmt = paragraph.paragraph_format
+    base = fmt.left_indent.pt if fmt.left_indent is not None else 0.0
+    hang = 14.0
+    fmt.left_indent = Pt(base + hang)
+    fmt.first_line_indent = Pt(-hang)
 
 
 def _add_project_time_tab(doc: Any, paragraph: Any) -> None:
@@ -486,19 +542,22 @@ def _expand_list_fields(doc: Any, fields: dict[str, Any]) -> None:
         if not isinstance(value, (list, tuple)):
             continue
         items = [str(item).strip() for item in value if str(item).strip()]
+        # rows 元素：(文本, 加粗, 正文样式, 带右对齐时间, 编号缩进)
         if token == "projects":
-            rows: list[tuple[str, bool, bool, bool]] = []
+            rows: list[tuple[str, bool, bool, bool, bool]] = []
             for item in items:
                 parts = split_project_parts(item)
                 if parts:
                     name, time, body = parts
                     title = name + ("\t" + time if time else "")
-                    rows.append((title, True, False, bool(time)))
-                    rows.append((body, False, True, False))
+                    rows.append((title, True, False, bool(time), False))
+                    # 正文按通用语义标记拆段：技术栈 / 项目简介 / 编号职责各自成行。
+                    for seg_text, is_item in split_project_body(body):
+                        rows.append((seg_text, False, True, False, is_item))
                 else:
-                    rows.append((item, False, True, False))
+                    rows.append((item, False, True, False, False))
         else:
-            rows = [(item, False, False, False) for item in items]
+            rows = [(item, False, False, False, False) for item in items]
         if not rows or (token != "projects" and len(rows) <= 1):
             continue
         element = paragraph._p
@@ -519,12 +578,14 @@ def _expand_list_fields(doc: Any, fields: dict[str, Any]) -> None:
             clones.append(clone)
 
         def fill(target: Any, text: str, bold: bool, body: bool,
-                 timed: bool, index: int) -> None:
+                 timed: bool, indent: bool, index: int) -> None:
             _fill_paragraph(target, {token: text}, bold=bold)
             if timed:
                 _add_project_time_tab(doc, target)
             if body:
                 _tighten_project_body(target)
+            if indent:
+                _indent_project_item(target)
             if token == "education" and index > 0:
                 _style_education_body(target, index)
             if token == "experiences" and index > 0:
@@ -535,6 +596,281 @@ def _expand_list_fields(doc: Any, fields: dict[str, Any]) -> None:
         fill(paragraph, *rows[0], 0)
         for index, (clone, row) in enumerate(zip(clones, rows[1:]), start=1):
             fill(Paragraph(clone, paragraph._parent), *row, index)
+
+
+# 字体约束：中文黑体、西文 Times New Roman。字号统一口径——
+# 章节卡片中文 15pt / 英文 12pt（模板自带），正文 11pt，行标题 12pt 加粗。
+# 补章复刻的正文也按此约束，避免落回模板分隔线 run 的 Times New Roman 12pt。
+_BODY_EAST_FONT = "SimHei"
+_BODY_LATIN_FONT = "Times New Roman"
+_BODY_SIZE_PT = 11
+_LINE_TITLE_SIZE_PT = 12
+
+
+def _style_body_run(run: Any, *, size: float = _BODY_SIZE_PT,
+                    bold: bool = False) -> None:
+    """给正文 run 统一字体/字号/字重，只动 rPr 不动版式组件。
+
+    同时接受 python-docx 的 Run 对象与裸 w:r 元素（补章里 deepcopy 的是元素）。
+    """
+    from docx.oxml.ns import qn
+
+    element = getattr(run, "_r", None)
+    if element is None and getattr(run, "tag", None) == qn("w:r"):
+        element = run
+    if element is None:
+        return
+    rpr = element.find(qn("w:rPr"))
+    if rpr is None:
+        from docx.oxml import OxmlElement
+        rpr = OxmlElement("w:rPr")
+        element.insert(0, rpr)
+    fonts = rpr.find(qn("w:rFonts"))
+    if fonts is None:
+        from docx.oxml import OxmlElement
+        fonts = OxmlElement("w:rFonts")
+        rpr.insert(0, fonts)
+    fonts.set(qn("w:eastAsia"), _BODY_EAST_FONT)
+    fonts.set(qn("w:ascii"), _BODY_LATIN_FONT)
+    fonts.set(qn("w:hAnsi"), _BODY_LATIN_FONT)
+    fonts.set(qn("w:cs"), _BODY_LATIN_FONT)
+    # 半点单位：python-docx 的 Pt 走 w:sz(val=pt*2)；这里直接落 XML，兼容元素入参。
+    half_points = str(int(round(float(size) * 2)))
+    for tag in ("w:sz", "w:szCs"):
+        node = rpr.find(qn(tag))
+        if node is None:
+            from docx.oxml import OxmlElement
+            node = OxmlElement(tag)
+            rpr.append(node)
+        node.set(qn("w:val"), half_points)
+    for tag in ("w:b", "w:bCs"):
+        node = rpr.find(qn(tag))
+        if bold and node is None:
+            from docx.oxml import OxmlElement
+            rpr.append(OxmlElement(tag))
+        elif not bold and node is not None:
+            rpr.remove(node)
+
+
+# 内容章节：模板没有对应槽位、但用户确实填了内容时，由导出引擎统一补到文末。
+# 这是「缺槽位不丢内容」的通用保真，不依赖管理员是否在模板里放过 {{slot}}。
+APPENDIX_SECTIONS = (
+    ("summary", "个人概述"),
+    ("skills", "专业技能"),
+    ("education", "教育背景"),
+    ("experiences", "工作 / 实习经历"),
+    ("projects", "项目经历"),
+    ("certificates", "荣誉证书"),
+)
+# 补章标题的英文副标题：与中文一起复刻模板的「黑底中文 + 右对齐英文」卡片。
+_SECTION_EN = {
+    "个人概述": "Self-evaluation",
+    "专业技能": "Professional skills",
+    "教育背景": "Educational background",
+    "工作 / 实习经历": "Work experience",
+    "项目经历": "Project experience",
+    "荣誉证书": "Certificate",
+}
+# 技能按「掌握X：…。」的类别切成一条一段，跟参考简历的分层写法一致；
+# 其他字段保持「一项一段」，不额外拆句。
+_SKILL_SPLIT = re.compile(r"(?<=。)(?=\S)|(?<=；)(?=掌握)")
+
+
+def _section_body_lines(label: str, items: list[str]) -> list[str]:
+    text = "\n".join(items)
+    if label == "专业技能":
+        parts = [part.strip() for part in _SKILL_SPLIT.split(text) if part.strip()]
+        return parts or [text]
+    return items
+
+
+def _append_as_cards(doc: Any, additions: list[tuple[str, list[str]]]) -> bool:
+    """模板用黑底标题卡片分章时，复刻卡片样式并把补章插到教育背景之后。
+
+    返回 False 表示模板没有可复刻的标题卡片（如纯文本测试模板），调用方
+    退回文末裸追加。卡片直接 deepcopy 教育背景那张表，只替换两段标题文字，
+    字体/底色/边框/缩进全部继承；正文段落克隆教育内容段并剥掉分隔线组件，
+    避免组件计数闸门误判。插入点是「教育章节末尾」，即教育标题卡片之后、
+    下一张标题卡片之前。
+    """
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    def block_text(element: Any) -> str:
+        return "".join(node.text or "" for node in element.iter(qn("w:t")))
+
+    def is_title_table(element: Any) -> bool:
+        return (element.tag == qn("w:tbl") and any(
+            node.get(qn("w:fill")) == "1E1E1E"
+            for node in element.iter(qn("w:shd"))))
+
+    body = doc.element.body
+    blocks = [element for element in body.iterchildren()
+              if element.tag in (qn("w:p"), qn("w:tbl"))]
+    titles = [block for block in blocks if is_title_table(block)]
+    if not titles:
+        return False
+    # 教育背景是通用锚点：认中英文标题，认不出就用第一张标题卡片。
+    edu = next((block for block in titles
+                if "教育" in block_text(block) or "Education" in block_text(block)),
+               titles[0])
+    edu_index = blocks.index(edu)
+    sample = None
+    insert_before = None
+    for block in blocks[edu_index + 1:]:
+        if is_title_table(block):
+            insert_before = block
+            break
+        if sample is None and block.tag == qn("w:p") and block_text(block).strip():
+            sample = block
+
+    def make_card(zh: str, en: str) -> Any:
+        card = copy.deepcopy(edu)
+        nodes = list(card.iter(qn("w:t")))
+        if nodes:
+            nodes[0].text = zh
+        if len(nodes) >= 2:
+            nodes[1].text = en
+        return card
+
+    def make_body(text: str, *, keep_line: bool) -> Any:
+        if sample is not None:
+            para = copy.deepcopy(sample)
+            if not keep_line:
+                # 只有本章第一条正文保留模板的下滑线（pict），后续条目剥掉，
+                # 避免一条技能一行横线。
+                for tag in ("pict", "drawing", "object"):
+                    for node in list(para.iter(qn("w:" + tag))):
+                        parent = node.getparent()
+                        if parent is not None:
+                            parent.remove(node)
+            nodes = list(para.iter(qn("w:t")))
+            # 模板正文段第一个 run 是「空文字 + pict 下滑线」（Times New Roman），
+            # 第二个 run 才是黑体文字。文字必须落在黑体 run 上，否则字体/字号错乱。
+            carrier = nodes[1] if len(nodes) >= 2 else (nodes[0] if nodes else None)
+            for index, node in enumerate(nodes):
+                node.text = text if node is carrier else ""
+            if carrier is not None:
+                _style_body_run(carrier.getparent(), size=11, bold=False)
+            return para
+        para = OxmlElement("w:p")
+        run = OxmlElement("w:r")
+        node = OxmlElement("w:t")
+        node.text = text
+        run.append(node)
+        para.append(run)
+        _style_body_run(run, size=11, bold=False)
+        return para
+
+    def make_blank() -> Any:
+        """章节标题前的空行段：复用模板已有空段（保留其段前距），否则造一个。"""
+        for block in blocks:
+            if (block.tag == qn("w:p") and not block_text(block).strip()
+                    and any(node.get(qn("w:spacing")) is not None
+                            for node in block.iter(qn("w:pPr")))):
+                clone = copy.deepcopy(block)
+                for tag in ("pict", "drawing", "object"):
+                    for node in list(clone.iter(qn("w:" + tag))):
+                        parent = node.getparent()
+                        if parent is not None:
+                            parent.remove(node)
+                return clone
+        blank = OxmlElement("w:p")
+        ppr = OxmlElement("w:pPr")
+        spacing = OxmlElement("w:spacing")
+        spacing.set(qn("w:before"), "340")  # 约 17pt，和模板章节空行一致
+        ppr.append(spacing)
+        blank.append(ppr)
+        return blank
+
+    for label, items in additions:
+        lines = _section_body_lines(label, items)
+        # 卡片前复用模板自带的章节间空行；卡片组末尾补一个空行，保证下一张
+        # 标题卡片与本卡片正文之间也隔一行（用户：每个大标题之间都隔一行）。
+        pieces = [make_card(label, _SECTION_EN.get(label, "")),
+                  *[make_body(line, keep_line=(index == 0))
+                    for index, line in enumerate(lines)],
+                  make_blank()]
+        for piece in pieces:
+            if insert_before is not None:
+                insert_before.addprevious(piece)
+            else:
+                body.append(piece)
+    return True
+
+
+def append_missing_sections(raw: bytes, fields: dict[str, Any],
+                            slots: set[str]) -> bytes:
+    """把模板没有槽位、但用户真的填了内容的章节补进模板。
+
+    模板已有槽位的章节走原排版，绝不重复；只补真实非空的内容。有黑底标题
+    卡片的模板复刻卡片并插到教育背景之后；纯文本模板退回文末追加。技能
+    字段请传未 focus 之前的完整串，避免分层描述被砍成碎片。
+    """
+    additions: list[tuple[str, list[str]]] = []
+    for key, label in APPENDIX_SECTIONS:
+        if key in slots:
+            continue
+        value = fields.get(key)
+        if isinstance(value, (list, tuple)):
+            items = [str(x).strip() for x in value if str(x).strip()]
+        else:
+            text = str(value or "").strip()
+            items = [text] if text else []
+        if items:
+            additions.append((label, items))
+    if not additions:
+        return raw
+    doc = _open(raw)
+    if not _append_as_cards(doc, additions):
+        for label, items in additions:
+            heading = doc.add_paragraph()
+            run = heading.add_run(label)
+            run.bold = True
+            for item in items:
+                doc.add_paragraph(item)
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    return buffer.getvalue()
+
+
+def unify_typography(raw: bytes) -> bytes:
+    """统一导出正文字体/字号，不动章节卡片标题与顶部大标题。
+
+    口径：中文黑体、西文 Times New Roman；正文 11pt、加粗行标题 12pt。
+    只处理正文段落里字号落在 10.5–13.5pt 的 run（即正文与行标题区间），
+    黑底标题表格、顶部 15pt 以上的大标题一律保留模板原样。这样项目名
+    加粗后自动 12pt、正文统一 11pt，技能段也不会再掉回 Times New Roman。
+    """
+    from docx.oxml.ns import qn
+
+    doc = _open(raw)
+    for paragraph in doc.paragraphs:
+        # 跳过表格单元格里的段落（章节卡片标题在表格里）
+        if paragraph._p.getparent().tag == qn("w:tc"):
+            continue
+        for run in paragraph.runs:
+            element = run._r
+            if not any((node.text or "").strip() for node in element.iter(qn("w:t"))):
+                continue  # 空 run（分隔线 / 制表位）不动，保留版式组件
+            rpr = element.find(qn("w:rPr"))
+            size_node = rpr.find(qn("w:sz")) if rpr is not None else None
+            if size_node is None:
+                continue
+            try:
+                point = int(size_node.get(qn("w:val"))) / 2
+            except (TypeError, ValueError):
+                continue
+            if not (10.5 <= point <= 13.5):
+                continue  # 大标题 / 章节卡片标题区间，保留原样
+            bold = rpr.find(qn("w:b")) is not None and \
+                rpr.find(qn("w:b")).get(qn("w:val"), "1") not in ("0", "false")
+            _style_body_run(element,
+                            size=_LINE_TITLE_SIZE_PT if bold else _BODY_SIZE_PT,
+                            bold=bold)
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    return buffer.getvalue()
 
 
 def component_counts(raw: bytes) -> dict[str, int]:

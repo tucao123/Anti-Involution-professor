@@ -107,6 +107,105 @@ def main():
        UNIQUE in doc.sections[0].header.paragraphs[0].text and
        "数据分析" in doc.sections[0].footer.paragraphs[0].text)
     ok("DOCX 依赖可用", docx_template.available() is True)
+
+    # 1b. 通用补章：模板缺槽位但有真实内容时自动追加章节（缺 skills 不丢技能）
+    # make_docx 只有 name/target_role/experiences 三个槽位，skills 必然缺失。
+    skill_text_value = "Python、异步编程、Git、MySQL、MCP、LangChain、RAG、Agent"
+    add_fields = {"name": UNIQUE, "target_role": "AI应用开发",
+                  "experiences": ["甲项目：做了统计"], "skills": skill_text_value}
+    rendered = docx_template.render(raw, add_fields)
+    added = docx_template.append_missing_sections(rendered, add_fields, set(slots))
+    added_doc = Document(io.BytesIO(added))
+    added_text = "\n".join(p.text for p in added_doc.paragraphs)
+    cell_text = "\n".join(c.text for t in added_doc.tables for r in t.rows for c in r.cells)
+    ok("缺槽位章节自动补到文末", "专业技能" in added_text and skill_text_value in added_text,
+       added_text[-120:])
+    ok("补章不破坏已有槽位内容", UNIQUE in added_text and "甲项目：做了统计" in cell_text,
+       added_text[:80] + " | " + cell_text[:80])
+    ok("补章不重复已有槽位章节", "个人概述" not in added_text,
+       "summary 为空时不追加")
+    ok("补章保留版式组件", docx_template.component_counts(added) ==
+       docx_template.component_counts(raw))
+    # 模板若本来就有 {{skills}} 槽位，不得再追加一份（避免重复章节）
+    html_doc = Document()
+    html_doc.add_paragraph("技能：{{skills}}")
+    html_buf = io.BytesIO()
+    html_doc.save(html_buf)
+    with_slot = docx_template.append_missing_sections(
+        html_buf.getvalue(), {"skills": skill_text_value}, {"skills"})
+    ok("有槽位时不重复追加技能",
+       "\n".join(p.text for p in Document(io.BytesIO(with_slot)).paragraphs).count("专业技能") == 0)
+
+    # 1c. 黑底标题卡片模板：补章复刻卡片样式并插到教育背景之后（不落文末裸文本）
+    tpl_path = ROOT / ".templates" / "resume" / "blue_photo_free.docx"
+    if tpl_path.exists():
+        tpl_raw = tpl_path.read_bytes()
+        tpl_slots = set(docx_template.scan(tpl_raw))
+        layered = ("掌握Python与工程基础：熟练掌握Python编程、异步编程；熟悉Git协作；了解Mysql、redis。"
+                   "掌握大模型应用开发：熟练掌握MCP协议、Agent开发；熟悉LangChain、pytorch。")
+        tpl_fields = {"name": UNIQUE, "target_role": "AI应用开发",
+                      "education": ["洛阳理工学院 计算机科学与技术 2023-2027"],
+                      "projects": ["AI平台：FastAPI"], "skills": layered}
+        tpl_filled = docx_template.render(tpl_raw, tpl_fields, hide_empty=True)
+        tpl_out = docx_template.append_missing_sections(tpl_filled, tpl_fields, tpl_slots)
+        tdoc = Document(io.BytesIO(tpl_out))
+        W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        order = []
+        for el in tdoc.element.body.iterchildren():
+            from lxml import etree
+            if etree.QName(el).localname not in ("p", "tbl"):
+                continue
+            text = "".join(n.text or "" for n in el.iter(W + "t"))
+            dark = any(n.get(W + "fill") == "1E1E1E" for n in el.iter(W + "shd"))
+            if dark:
+                order.append("[卡片]" + text)
+            elif "掌握" in text:
+                order.append("[技能]" + text)
+            elif not text.strip():
+                order.append("[空]")
+        card_idx = next((i for i, s in enumerate(order) if "专业技能" in s and s.startswith("[卡片]")), -1)
+        edu_idx = next((i for i, s in enumerate(order) if "教育背景" in s), -1)
+        proj_idx = next((i for i, s in enumerate(order) if "项目经历" in s), -1)
+        honor_idx = next((i for i, s in enumerate(order) if "荣誉证书" in s), -1)
+        ok("补章复刻黑底标题卡片", card_idx >= 0 and "Professional skills" in order[card_idx],
+           str(order))
+        ok("技能卡片插在教育背景之后、项目经历之前",
+           edu_idx < card_idx < proj_idx, str(order))
+        ok("补章卡片前后各隔一个空行（大标题不挤）",
+           card_idx > 0 and order[card_idx - 1] == "[空]" and
+           proj_idx > card_idx + 1 and order[proj_idx - 1] == "[空]",
+           str(order))
+        ok("技能按类别切成多段", sum(1 for s in order if s.startswith("[技能]")) >= 2,
+           str([s for s in order if s.startswith("[技能")]))
+        counts_raw = docx_template.component_counts(tpl_raw)
+        counts_out = docx_template.component_counts(tpl_out)
+        ok("卡片补章不丢版式组件（下滑线可新增）",
+           all(counts_out.get(k, 0) >= v for k, v in counts_raw.items()),
+           "%s -> %s" % (counts_raw, counts_out))
+
+        # 1d. 字体约束：正文统一 11pt 黑体、加粗行标题 12pt，章节卡片与大标题不动；
+        # 补章技能段必须带下滑线（pict），字体不能掉回 Times New Roman。
+        typed = docx_template.unify_typography(tpl_out)
+        tdoc2 = Document(io.BytesIO(typed))
+        W2 = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        skill_paras = [p for p in tdoc2.paragraphs if "掌握" in p.text]
+        skill_runs = [r for p in skill_paras for r in p.runs if (r.text or "").strip()]
+        ok("技能正文统一 11pt 黑体",
+           bool(skill_runs) and all(
+               r.font.size and abs(r.font.size.pt - 11) < 0.1 and
+               (r._r.rPr.rFonts.get(W2 + "eastAsia") if r._r.rPr.rFonts is not None else None) == "SimHei"
+               for r in skill_runs),
+           str([(r.font.size.pt if r.font.size else None, r.text[:10]) for r in skill_runs]))
+        ok("专业技能标题下滑线保留",
+           skill_paras and skill_paras[0].runs and
+           skill_paras[0].runs[0]._r.find(W2 + "pict") is not None)
+        card_cn = tdoc2.tables[2].cell(0, 0).paragraphs[0].runs[0]
+        ok("章节卡片标题保留 15pt",
+           card_cn.font.size and abs(card_cn.font.size.pt - 15) < 0.1)
+        ok("字体约束不丢组件",
+           all(docx_template.component_counts(typed).get(k, 0) >= v
+               for k, v in counts_raw.items()))
+
     try:
         docx_template.render(b"not-a-docx", {})
         ok("非 DOCX 字节 fail-closed", False)
@@ -130,6 +229,55 @@ def main():
        project_paras[1].runs[0].bold is not True and
        abs(project_paras[1].paragraph_format.space_before.cm - 0.175) < 0.02,
        str([p.text for p in project_paras]))
+
+    # 项目正文按通用语义标记拆段 + 编号条目悬挂缩进（对所有简历生效，不针对具体字段）
+    rich_proj = "AI 平台\t2026年7月 - 至今 技术栈：FastAPI + Python。项目简介：轻量级原型系统。核心职责： 1、主导立项与需求拆解：明确边界。 2、集成模型：subprocess 调用完成预处理。 3、用 FFmpeg 实现水印叠加与封装。"
+    rich_buf = io.BytesIO()
+    rich_doc = Document()
+    rich_doc.add_paragraph("{{projects}}")
+    rich_doc.save(rich_buf)
+    rich_out = docx_template.render(rich_buf.getvalue(), {"projects": [rich_proj]})
+    rich_paras = [p for p in Document(io.BytesIO(rich_out)).paragraphs if p.text.strip()]
+    rich_text = [p.text for p in rich_paras]
+    ok("项目语义段各自成行",
+       rich_text == ["AI 平台\t2026年7月 - 至今", "技术栈：FastAPI + Python。",
+                     "项目简介：轻量级原型系统。", "1、主导立项与需求拆解：明确边界。",
+                     "2、集成模型：subprocess 调用完成预处理。", "3、用 FFmpeg 实现水印叠加与封装。"],
+       str(rich_text))
+    item_paras = [p for p in rich_paras if p.text.strip().startswith(("1、", "2、", "3、"))]
+    ok("编号职责条目悬挂缩进",
+       len(item_paras) == 3 and all(
+           p.paragraph_format.left_indent is not None and
+           p.paragraph_format.left_indent.pt > 0 and
+           p.paragraph_format.first_line_indent is not None and
+           p.paragraph_format.first_line_indent.pt < 0 for p in item_paras),
+       str([(p.paragraph_format.left_indent, p.paragraph_format.first_line_indent)
+            for p in item_paras]))
+    ok("语义段与编号段层级区分（语义段无悬挂缩进）",
+       all(rich_paras[1].paragraph_format.left_indent is None or
+           rich_paras[1].paragraph_format.left_indent.pt == rich_paras[0].paragraph_format.left_indent.pt
+           for _ in [0]))
+
+    # 真实模板基准缩进下的对齐：编号首行不得越出正文左边界（否则数字被裁成顿号）。
+    if tpl_path.exists():
+        align_fields = {"name": UNIQUE, "target_role": "AI应用开发",
+                        "projects": [rich_proj], "skills": "掌握Python：熟练Python。"}
+        align_out = docx_template.unify_typography(
+            docx_template.append_missing_sections(
+                docx_template.render(tpl_raw, align_fields, hide_empty=True),
+                align_fields, tpl_slots))
+        align_doc = Document(io.BytesIO(align_out))
+        seg = next(p for p in align_doc.paragraphs if p.text.strip().startswith("技术栈："))
+        item = next(p for p in align_doc.paragraphs if p.text.strip().startswith("1、"))
+        seg_left = seg.paragraph_format.left_indent.pt if seg.paragraph_format.left_indent else 0
+        item_first = ((item.paragraph_format.left_indent.pt if item.paragraph_format.left_indent else 0) +
+                      (item.paragraph_format.first_line_indent.pt if item.paragraph_format.first_line_indent else 0))
+        ok("编号首行与正文左对齐（不越界、不被裁成顿号）",
+           abs(item_first - seg_left) < 1.5,
+           "seg_left=%.1f item_first=%.1f" % (seg_left, item_first))
+        ok("编号换行文字相对正文缩进（层级区分）",
+           (item.paragraph_format.left_indent.pt if item.paragraph_format.left_indent else 0) > seg_left + 5,
+           "item_left=%.1f" % (item.paragraph_format.left_indent.pt if item.paragraph_format.left_indent else 0))
 
     # 2. 模板存储：文件头 / 未知占位符 / 原件删除 / 用户侧不下发原件
     try:

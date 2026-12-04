@@ -135,9 +135,13 @@ def main():
     ok("原文技术栈回填到专业技能",
        all(w in joined for w in ("Express", "MySQL", "RESTful API")) and "..." not in joined,
        str(out_text))
-    # 技能占一行：技能段落只有一段，且多项以顿号连接在同一段里
-    skill_paras = [p for p in out_text if p and all(w in p for w in ("Express", "MySQL")) and "、" in p]
-    ok("技能导出为一行（顿号连接不拆段）", len(skill_paras) == 1, str(out_text))
+    # 技能占一行：技能段落本身只有一段、多项以顿号连接；精确取「专业技能」标题后那段，
+    # 不与经历正文（同样可能出现技术名词）混淆。
+    skill_idx = out_text.index("专业技能") if "专业技能" in out_text else -1
+    skill_para = out_text[skill_idx + 1] if skill_idx >= 0 and skill_idx + 1 < len(out_text) else ""
+    ok("技能导出为一行（顿号连接不拆段）",
+       bool(skill_para) and all(w in skill_para for w in ("Express", "MySQL")) and
+       "、" in skill_para and "项目用" not in skill_para, str(out_text))
 
     empty = export({"experiences": ["组织班级学风建设"], "projects": [], "summary": ""})
     ok("占位符且无原文技术名词导出 200", empty.status_code == 200, empty.text[:200])

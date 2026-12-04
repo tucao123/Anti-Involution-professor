@@ -44,6 +44,12 @@ def main() -> int:
         check("润色请求带解析会话与手改覆盖字段",
               "payload.session_id=RP.parseSessionId" in text and
               "payload.session_overrides=" in text and "RP.parseFields=" in text)
+        check("解析按钮内嵌进度条（读文件 → 模型识别 → 完成）",
+              'id="inParseBar"' in text and "pdTick(88" in text and
+              "pdSet(100,'识别完成')" in text and "function pdEnd()" in text)
+        check("润色结果展示话术召回 / 采纳归因",
+              "data.recalled_cards" in text and "data.applied_cards" in text and
+              "表达范式：召回" in text)
         check("知识入库文件入口合并为点击/拖放三合一按钮",
               'id="kbPick"' in text and 'id="kbParse"' in text and
               'id="kbClear"' in text and "kbPicked" in text and

@@ -233,10 +233,13 @@ def _fact_tokens(text: str, *, proper_only: bool = False) -> set[str]:
         out.add("NUM:" + _cn_number(m.group(1)) + m.group(2))
     for m in _EN_RE.finditer(s):
         token = m.group(0)
-        if proper_only and not (token[0].isupper() and
-                                token.lower() not in local_vlm.FACT_COMMON):
-            continue
-        out.add("EN:" + token.lower())
+        # Python+MySQL 这类复合写法与分写的 Python / MySQL 视作同一批事实，
+        # 否则改写时用 + 连接会被判成凭空新增专名而整批拒绝。
+        for piece in local_vlm._plus_split(token):
+            if proper_only and not (piece[0].isupper() and
+                                    piece.lower() not in local_vlm.FACT_COMMON):
+                continue
+            out.add("EN:" + piece.lower())
     for m in _QUOTED_RE.finditer(s):
         value = m.group(1).strip()
         if value:

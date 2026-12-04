@@ -277,6 +277,52 @@ def main():
        bool(resume_router._fact_drift(base, {"experiences": ["使用 Python 完成 library management 系统，获得 AWS 认证"]})))
     ok("凭空数字仍被串味闸门拦截",
        bool(resume_router._fact_drift(base, {"experiences": ["使用 Python 完成 library management 系统，效率提升 95%"]})))
+    # 复合技术名 + 连接：Python+MySQL 与分写视作同一批事实，不再被判成凭空新增 / 丢失。
+    plus_src = "负责图书馆管理系统开发，使用 Python 和 MySQL 完成借阅功能，提升了效率"
+    plus_out = "主导开发，用 Python+MySQL 做了图书借阅系统，提高效率"
+    ok("复合技术名不再被串味闸门误判",
+       not resume_router._fact_drift({"experiences": [plus_src]}, {"experiences": [plus_out]}))
+    ok("复合技术名不再被对齐闸门误判丢事实",
+       not (local_vlm._fact_fingerprint(plus_src, soft=True) -
+            local_vlm._fact_fingerprint(plus_out, soft=True)))
+    ok("C++ 等语言名不被加号拆分",
+       local_vlm._plus_split("C++") == ["C++"] and
+       local_vlm._plus_split("Python+MySQL") == ["Python", "MySQL"])
+    # 动作组不再当必须保留的事实：「管理系统」的「管理」是名词，不能因换说法判丢事实。
+    ok("中文动作组不进真实性闸门",
+       not (local_vlm._fact_fingerprint("负责管理系统开发", soft=True) -
+            local_vlm._fact_fingerprint("主导借阅平台建设", soft=True)))
+    ok("结果令牌缺失仍被真实性闸门拦截",
+       bool(local_vlm._fact_fingerprint(plus_src, soft=True) -
+            local_vlm._fact_fingerprint("主导开发，用 Python+MySQL 做了借阅系统", soft=True)))
+    # 骨架命中豁免长度回退：0.67 的受控精简被采纳；无骨架时同样长度仍回退。
+    phrase_payload = {"experiences": [plus_src], "summary": "", "skills": "",
+                      "phrase_examples": ("表达范式示范：\n"
+                                          "1. [技术栈落地] 使用〔技术栈〕实现〔功能〕，负责〔具体环节〕\n"
+                                          "槽位只能填用户原文已有的信息。")}
+    pat = local_vlm._line_patterns(phrase_payload["phrase_examples"])
+    ok("骨架命中判定识别同义动作",
+       len(pat) == 1 and local_vlm._skeleton_hit(plus_out, pat[0]))
+    adopted = local_vlm._align_polish(
+        {"polished": {"summary": "", "experiences": [plus_out], "skills": ""},
+         "diagnostics": []}, phrase_payload)
+    ok("命中骨架的受控精简被采纳",
+       adopted["polished"]["experiences"][0] == plus_out, str(adopted["polished"]))
+    terse = "主导开发，用 Python+MySQL 完成借阅，提升效率"  # 短于 70%，保留结果令牌，命中同一骨架
+    ok("短样本确实触发长度阈值", len(terse) < len(plus_src) * 0.7 and
+       local_vlm._skeleton_hit(terse, pat[0]))
+    plain = local_vlm._align_polish(
+        {"polished": {"summary": "", "experiences": [terse], "skills": ""},
+         "diagnostics": []},
+        {"experiences": [plus_src], "summary": "", "skills": ""})
+    ok("无骨架时过度压缩仍回退",
+       plain["polished"]["experiences"][0] == plus_src and
+       any(d.get("type") == "compressed" for d in plain.get("diagnostics") or []))
+    kept = local_vlm._align_polish(
+        {"polished": {"summary": "", "experiences": [terse], "skills": ""},
+         "diagnostics": []}, phrase_payload)
+    ok("有骨架时同等压缩被采纳", kept["polished"]["experiences"][0] == terse,
+       str(kept["polished"]))
     with patch.object(phrase_cards, "enabled_cards",
                       return_value=[dict(c) for c in phrase_cards.BUILTIN_CARDS]):
         wide_hits = phrase_cards.match(

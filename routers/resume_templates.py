@@ -200,8 +200,11 @@ def resume_export(request: Request, req: ResumeExportRequest):
         if not skills:
             skills = "、".join(skill_text.extract_tech_stack(
                 [req.experiences, req.projects, req.summary]))
+        # 保留未压缩的技能原文：模板若没有 {{skills}} 槽位，导出引擎会把技能
+        # 补成独立章节，那时要用完整文本（分层描述不能被 focus 砍成碎片）。
+        skills_full = skills
         # 只要重点：剔除泛化大类（如「SQL 与数据库」），只留具体技术名词并限量。
-        # 技能在小节里占一行（顿号连接），不再逐条拆成多段。
+        # 技能在模板槽位里占一行（顿号连接）；缺槽位时走上面的完整原文补章。
         skills = skill_text.focus_skills(skills, limit=12)
         fields["skills"] = skills
         missing = skill_text.missing_fields(fields, template_slots)
@@ -227,6 +230,15 @@ def resume_export(request: Request, req: ResumeExportRequest):
                 fields = layout_plan.layout_plan_to_fields(sections, fields)
         before = docx_template.component_counts(raw)
         filled = docx_template.render(raw, fields, hide_empty=True)
+        # 通用补章：模板没有槽位、但用户真的填了内容的章节追加到文末。
+        # 典型场景：blue_photo_free 模板无 {{skills}}，技能此前会被静默丢弃。
+        # 技能用未 focus 的完整原文（保留「掌握X：熟练掌握…；熟悉…」分层描述）。
+        appendix_fields = dict(fields)
+        appendix_fields["skills"] = skills_full
+        filled = docx_template.append_missing_sections(filled, appendix_fields, template_slots)
+        # 字体约束：正文统一 11pt、加粗行标题 12pt（中文黑体 / 西文 Times New Roman）。
+        # 大标题与黑底章节卡片保留模板原样；补章技能的 Times New Roman 错字体在此纠正。
+        filled = docx_template.unify_typography(filled)
         # 组件保真闸门：任何简历 / 模板组合若把分隔线、装饰图吞掉，宁可拒绝交付也不出畸形文件。
         after = docx_template.component_counts(filled)
         if any(after.get(key, 0) < count for key, count in before.items()):

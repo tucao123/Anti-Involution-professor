@@ -365,6 +365,7 @@ def _build_messages(task: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 _EXAMPLE_LINE_RE = re.compile(r"^\s*\d+\.\s*\[[^\]]+\]\s*(.+)$")
+_SLOT_RE = re.compile(r"〔[^〕]{1,12}〕")
 
 
 def _line_patterns(examples: Any) -> list[str]:
@@ -753,20 +754,53 @@ _CN_FACT_RE = re.compile(
     "|".join("(?P<g%d>%s)" % (i, pattern)
              for i, (_label, pattern) in enumerate(_CN_FACT_GROUPS)))
 _CN_FACT_LABELS = [label for label, _ in _CN_FACT_GROUPS]
+_RES_LABELS = frozenset(label for label in _CN_FACT_LABELS if label.startswith("res:"))
+_ACT_LABELS = frozenset(label for label in _CN_FACT_LABELS if label.startswith("act:"))
 
 
-def _fact_fingerprint(text: str, *, soft: bool = False) -> set[str]:
+def _plus_split(token: str) -> list[str]:
+    """复合技术名按 + 拆成独立事实令牌：Python+MySQL → python / mysql。
+    仅两侧都≥2 字符才拆，C++ / C# 这类语言名保持整体，不被拆成单个字母。"""
+    if "+" not in token:
+        return [token]
+    parts = [p for p in token.split("+") if p]
+    if len(parts) >= 2 and all(len(p) >= 2 for p in parts):
+        return parts
+    return [token]
+
+
+def _fact_fingerprint(text: str, *, soft: bool = False,
+                      actions: bool = False) -> set[str]:
     """事实令牌：数字 / 技术名词 / 引号专名。
 
-    soft=True 时额外纳入中文动作 / 结果同义组，仅用于润色对齐；
-    面试报告等硬事实闸门保持默认，不把普通动词当成「编造数字」误伤。
+    soft=True 只纳入中文「结果」同义组（提升 / 防止 …），用于润色真实性判定；
+    actions=True 只纳入中文「动作」同义组（负责 / 开发 …），用于判断话术骨架是否生效。
+    动作组不再当必须保留的事实——「图书馆管理系统」里的「管理」会被误认成动作令牌，
+    换一种说法就误判丢事实。面试报告等硬闸门保持默认，完全不纳入中文组。
     """
     value = str(text or "")
-    facts = {match.group(0).lower() for match in _FACT_RE.finditer(value)}
-    if soft:
+    facts: set[str] = set()
+    for match in _FACT_RE.finditer(value):
+        for piece in _plus_split(match.group(0)):
+            facts.add(piece.lower())
+    if soft or actions:
         for match in _CN_FACT_RE.finditer(value):
-            facts.add(_CN_FACT_LABELS[int(match.lastgroup[1:])])
+            label = _CN_FACT_LABELS[int(match.lastgroup[1:])]
+            if (soft and label in _RES_LABELS) or (actions and label in _ACT_LABELS):
+                facts.add(label)
     return facts
+
+
+def _skeleton_hit(text: str, pattern: str) -> bool:
+    """输出是否真的按话术骨架改写：骨架非槽位片段里的动作组，
+    在输出里以同义动作（负责→主导、开发→搭建）出现即算生效。"""
+    if not pattern:
+        return False
+    output_actions = _fact_fingerprint(text, actions=True)
+    for part in _SLOT_RE.split(str(pattern or "")):
+        if _fact_fingerprint(part, actions=True) & output_actions:
+            return True
+    return False
 
 
 def _align_polish(data: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
@@ -787,22 +821,26 @@ def _align_polish(data: dict[str, Any], payload: dict[str, Any]) -> dict[str, An
     outputs = [text(item, 1200) for item in list(polished.get("experiences") or [])]
 
     compressed: list[str] = []
+    # 逐条改写时每条经历配一条骨架（index % len），对齐层用同一口径判定话术是否生效。
+    patterns = _line_patterns(payload.get("phrase_examples"))
 
-    def keep(source: str, output: str, field: str) -> str:
-        # 事实齐全也可能被静默缩短：纯中文经历没有英文 / 数字令牌，
-        # 短于原文 70% 时按「压缩」回退并留下告警，不假装改写成功。
-        too_short = len(source) >= 20 and len(output) < len(source) * 0.7
+    def keep(source: str, output: str, field: str, pattern: str = "") -> str:
+        # 真实性优先：结果令牌 / 数字 / 专名 / 引号实体缺一个就回退原文，话术不豁免。
         if (not output or (output in source and output != source) or
                 _fact_fingerprint(source, soft=True) - _fact_fingerprint(output, soft=True)):
             return source
-        if too_short:
+        # 长度闸门：短于原文 70% 原本一律回退。若本次确实按话术骨架改写（骨架动作词
+        # 以同义形式出现在输出里），视为受控精简并采纳；未命中骨架仍回退，防止模型乱删。
+        too_short = len(source) >= 20 and len(output) < len(source) * 0.7
+        if too_short and not _skeleton_hit(output, pattern):
             compressed.append(field)
             return source
         return output
 
     polished["experiences"] = [
         keep(sources[index], outputs[index] if index < len(outputs) else "",
-             "experiences[%d]" % index)
+             "experiences[%d]" % index,
+             patterns[index % len(patterns)] if patterns else "")
         for index in range(len(sources))
     ]
     for key, limit in (("summary", 1200), ("skills", 1200)):
