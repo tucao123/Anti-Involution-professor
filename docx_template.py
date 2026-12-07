@@ -733,17 +733,26 @@ def _append_as_cards(doc: Any, additions: list[tuple[str, list[str]]]) -> bool:
             nodes[1].text = en
         return card
 
-    def make_body(text: str, *, keep_line: bool) -> Any:
+    def make_body(text: str, *, keep_line: bool = False) -> Any:
         if sample is not None:
             para = copy.deepcopy(sample)
-            if not keep_line:
-                # 只有本章第一条正文保留模板的下滑线（pict），后续条目剥掉，
-                # 避免一条技能一行横线。
-                for tag in ("pict", "drawing", "object"):
-                    for node in list(para.iter(qn("w:" + tag))):
-                        parent = node.getparent()
-                        if parent is not None:
-                            parent.remove(node)
+            # 本章第一条正文保留模板下滑线（pict），但剥掉复制来的 v:shape id：
+            # deepcopy 会让 id（如 WS_Shape_8）重复，组件签名与模板原件不一致；
+            # 去掉 id 后仍是有效的 VML 形状，渲染出横线，vet:shape 序列却不会新增重复项。
+            # 其余条目连 pict 一起剥掉，避免一条技能一行横线。
+            for tag in ("pict", "drawing", "object"):
+                for node in list(para.iter(qn("w:" + tag))):
+                    if keep_line:
+                        for shape in list(node.iter()):
+                            if shape.tag.endswith("}shape") or shape.tag == "shape":
+                                if "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id" in shape.attrib:
+                                    del shape.attrib["{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"]
+                                if "id" in shape.attrib:
+                                    del shape.attrib["id"]
+                        continue
+                    parent = node.getparent()
+                    if parent is not None:
+                        parent.remove(node)
             nodes = list(para.iter(qn("w:t")))
             # 模板正文段第一个 run 是「空文字 + pict 下滑线」（Times New Roman），
             # 第二个 run 才是黑体文字。文字必须落在黑体 run 上，否则字体/字号错乱。

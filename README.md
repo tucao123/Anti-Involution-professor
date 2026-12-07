@@ -8,7 +8,7 @@
 
 - 后端：FastAPI BFF（`server.py` + `routers/`），单进程即可运行。
 - 前端：`workbench.html`（功能页面）+ `login.html`（登录），无构建步骤。
-- 解析：本机 Qwen3-VL 视觉模型。本机运行时简历图片 / PDF / DOCX 不出机；公网部署经 SSH 反向隧道把请求送回本机推理，图片会先上传到服务器再回本机，详见[部署方案 §13](服务器部署方案-20261201.md)。
+- 解析：本机 Qwen3-VL 视觉模型。本机运行时简历图片 / PDF / DOCX 不出机；公网部署经 SSH 反向隧道把请求送回本机推理，图片会先上传到服务器再回本机，详见[部署方案 §13](docs/部署/服务器部署方案-20261201.md)。
 - 智能：专家 Agent（LangGraph）+ RAG 混合检索，用户自带 LLM 或服务端可选 LLM。
 - 数据：账号存本地加密文件或 PostgreSQL；向量库 Qdrant Cloud，缺服务时本地降级。
 - 定位：仅用于研究与学习，不得用于任何商业行为（见 `usage_policy.py`）。
@@ -50,7 +50,7 @@ curl http://127.0.0.1:8848/api/local-vlm/status
 ### 1.3 服务器部署
 
 服务器项目目录 `/opt/zhiyin`，systemd / Docker Compose 托管，nginx 反代 80 端口。
-完整步骤、环境变量映射与踩坑记录见 [`服务器部署方案-20261201.md`](服务器部署方案-20261201.md)。
+完整步骤、环境变量映射与踩坑记录见 [`服务器部署方案-20261201.md`](docs/部署/服务器部署方案-20261201.md)。
 
 ```bash
 cd /opt/zhiyin
@@ -159,7 +159,7 @@ sudo docker compose --profile vlm-tunnel up -d --build api vlm-relay
 
 ### 2.8 隐私与合规
 
-- C 级用户数据（JD / 简历 / OCR）默认不外发到第三方 LLM / 向量库：`ALLOW_CLOUD_FOR_USER_DATA=false`。公网部署走跳板时，图片解析请求会先上传服务器再经隧道回本机推理，见[部署方案 §13](服务器部署方案-20261201.md)。
+- C 级用户数据（JD / 简历 / OCR）默认不外发到第三方 LLM / 向量库：`ALLOW_CLOUD_FOR_USER_DATA=false`。公网部署走跳板时，图片解析请求会先上传服务器再经隧道回本机推理，见[部署方案 §13](docs/部署/服务器部署方案-20261201.md)。
 - 原文不落盘、不进向量库；审计只记哈希链；支持一键删除。
 - 跨会话画像按身份 hash 隔离、只存摘要、可清除；学习方向勾选只存本机 `localStorage`。
 - 回执闸门 `approval_gate.py`：编号 / 出具方 / 有效期 / 范围双闸门，只读、无自我授权入口。
@@ -204,8 +204,8 @@ web/                    Next.js 控制台（可选）
 deploy/                 SQL / Cypher 初始化与监控配置
 Dockerfile / docker-compose.yml / start.bat / start_vlm_tunnel.sh   部署与启动
 tests/                  自包含回归套件（run_all.py 为入口）
-技术文档.md / SLO.md / 服务器部署方案-20261201.md   架构、SLO、部署文档
-合规与授权沟通稿.md / 待书面结论事项与回执清单.md / 数据出境与公开元数据条款清单.md / 采集信息分类说明.md   合规沟通与回执留档
+docs/技术/技术文档.md / SLO.md / docs/部署/服务器部署方案-20261201.md   架构、SLO、部署文档
+docs/合规/合规与授权沟通稿.md / docs/合规/待书面结论事项与回执清单.md / docs/合规/数据出境与公开元数据条款清单.md / docs/合规/采集信息分类说明.md   合规沟通与回执留档
 ```
 
 ---
@@ -216,7 +216,7 @@ tests/                  自包含回归套件（run_all.py 为入口）
 - 本机能解析图片 / PDF / DOCX，但解析依赖本机 Ollama 在跑；未启动时可直接手写字段。
 - 向量库 / 关系库 / 缓存等外部组件「真服务可用则用、不可用则本地降级」，状态在 `/api/*/status` 如实标注。
 - 自动爬取与截图执行体已移除，`/api/capture/*` 只保留只读策略声明（不改变任何成像采集能力）。
-- 五项待书面结论（B1 / Q18 / Q19 / Q21 / B3）见 `待书面结论事项与回执清单.md`；`legal_review=pending` 表示工程状态，不是法务结论。
+- 五项待书面结论（B1 / Q18 / Q19 / Q21 / B3）见 `docs/合规/待书面结论事项与回执清单.md`；`legal_review=pending` 表示工程状态，不是法务结论。
 - 小程序登录需配置 `MINIPROGRAM_APPID/SECRET` 与 HTTPS 合法域名；未配置时为演示模式。
 - 浏览器 E2E 与真实模型 SLO 依赖本机环境（Chrome、Ollama、qwen），不可用时优雅跳过。
 

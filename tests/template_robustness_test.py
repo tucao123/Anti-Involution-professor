@@ -147,7 +147,17 @@ def main():
            doc_xml.count("Personal information") == 1 and
            not any("个人信息" in box for box in _textboxes) and
            '>个人信息<' in doc_xml and '>Personal information<' in doc_xml)
-        from PIL import Image as _Image
+        # embedding.py 会把 .bge_env 插到 sys.path[0]；其中 PIL 的 _imaging 是 cp313
+        # 专用二进制，用 3.12 跑测试时 ABI 不匹配。此处临时排除，走主环境完好的 Pillow。
+        _bge_dir = str(ROOT / ".bge_env")
+        _saved_path = list(sys.path)
+        sys.path[:] = [p for p in sys.path if p != _bge_dir]
+        for _k in [k for k in list(sys.modules) if k == "PIL" or k.startswith("PIL.")]:
+            del sys.modules[_k]
+        try:
+            from PIL import Image as _Image
+        finally:
+            sys.path[:] = _saved_path
         with ZipFile(custom) as archive:
             header_png = next((archive.read(name) for name in archive.namelist()
                                if name.startswith("word/media/") and

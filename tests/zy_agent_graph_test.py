@@ -17,6 +17,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# 本地断言不依赖检索库：带一份最小岗位材料，跳过 retrieve_dual 的在线补检索
+STUB_MATERIALS = [{"title": "单元测试岗位材料", "text": "数据分析岗位，负责订单数据汇总与看板。",
+                   "source": "builtin", "grade": "D"}]
+
 PASS = 0
 FAIL = 0
 
@@ -131,7 +135,7 @@ def main():
                 "model": "test", "provider": "server"}
 
     iv.structured_call = spy
-    iv.run_feedback("问题", "我的真实回答", gaps=["SQL"])
+    iv.run_feedback("问题", "我的真实回答", gaps=["SQL"], job_materials=STUB_MATERIALS)
     ok("answer 正确进状态", captured.get("answer") == "我的真实回答", str(captured.get("answer")))
     iv.structured_call = orig_sc
 
@@ -143,7 +147,7 @@ def main():
     orig_iv_sc = iv.structured_call
     iv.structured_call = lambda task, system_prompt, instruction, payload, connection=None: {
         "ok": True, "data": dict(hallucinated), "model": "test", "provider": "server"}
-    guarded = iv.run_report("后端开发",
+    guarded = iv.run_report("后端开发", job_materials=STUB_MATERIALS,
                             project="课程签到系统：使用Express和MySQL开发后端接口，负责数据表设计")
     report = guarded.get("data") or {}
     blob = " ".join(report.get("anchors") or []) + " " + " ".join(report.get("advice") or [])
@@ -165,7 +169,7 @@ def main():
             "anchors": ["保持查询平均耗时180ms的稳定表现"]}
     iv.structured_call = lambda task, system_prompt, instruction, payload, connection=None: {
         "ok": True, "data": dict(real), "model": "test", "provider": "server"}
-    kept = iv.run_report("后端开发",
+    kept = iv.run_report("后端开发", job_materials=STUB_MATERIALS,
                          project="设计支持500个班级并发签到，查询平均耗时180ms")
     report2 = kept.get("data") or {}
     blob2 = " ".join(report2.get("anchors") or []) + " " + " ".join(report2.get("advice") or [])
@@ -345,7 +349,7 @@ def main():
         "model": "test", "provider": "server"}
     fb = iv.run_feedback("讲讲你的项目",
                          "我做了数据分析，用 SQL 汇总了订单并产出看板，先梳理需求再落地。",
-                         gaps=["SQL"])
+                         gaps=["SQL"], job_materials=STUB_MATERIALS)
     iv.structured_call = orig_sc
     fdata = fb.get("data") or {}
     fscores = fdata.get("scores") or []
@@ -361,7 +365,8 @@ def main():
         "ok": True, "data": {"feedback": "具体反馈", "tip": "下一步动作",
                              "scores": model_scores, "score_source": "model"},
         "model": "test", "provider": "server"}
-    fb2 = iv.run_feedback("讲讲你的项目", "我做了数据分析，用 SQL 汇总订单并产出看板。")
+    fb2 = iv.run_feedback("讲讲你的项目", "我做了数据分析，用 SQL 汇总订单并产出看板。",
+                          job_materials=STUB_MATERIALS)
     iv.structured_call = orig_sc
     ok("模型给分优先不被覆盖",
        all(x["score"] == 4 for x in ((fb2.get("data") or {}).get("scores") or [])) and
@@ -401,7 +406,7 @@ def main():
     iv.structured_call = lambda task, sp, ins, payload, connection=None: {
         "ok": True, "data": {"advice": ["对应最低维度补一条证据"], "anchors": ["补一项可核对结果"]},
         "model": "test", "provider": "server"}
-    report = iv.run_report("数据分析师", qa=qa)
+    report = iv.run_report("数据分析师", qa=qa, job_materials=STUB_MATERIALS)
     iv.structured_call = orig_sc
     summary = (report.get("data") or {}).get("score_summary") or {}
     ok("报告响应带服务端汇总", summary.get("turns") == 4 and len(summary.get("dimensions") or []) == 4,

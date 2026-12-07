@@ -56,6 +56,10 @@ web/next-env.d.ts
 
 # 外部参考素材 / 与本平台无关的设计稿（非本项目文档，不入库）
 参考素材-*.html
+assets/audit.jsonl.before_repair
+
+# 答辩 PPT 制作目录（含 .cache/.slidep 中间产物，属答辩材料非项目代码）
+职引者结课答辩/
 
 # 本地凭据变体（示例模板除外）
 .env.local

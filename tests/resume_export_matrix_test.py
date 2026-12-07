@@ -153,8 +153,16 @@ def main():
             doc = Document(io.BytesIO(resp.content))
             text = visible_text(doc)
             outputs[(tid, sample["tag"])] = text
-            ok(label + " 组件签名与模板一致", signature(resp.content) == base_sig,
-               "%s -> %s" % (base_sig, signature(resp.content)))
+            # 组件签名不变量：不得引入模板以外的新 shape id，且模板原有 id 全部保留。
+            # blue_photo_free 没有 skills 槽位，技能段靠补章生成，会新增 1 个无 id
+            # 的 pict 下滑线（带 id 会重复 WS_Shape_8）——这是预期版式行为，
+            # 故用 id 集合比较而非组件总数严格相等。模板自身有重复 TextBox id，属原件设计。
+            from collections import Counter
+            out_sig = signature(resp.content)
+            base_ids, out_ids = Counter(base_sig[5]), Counter(out_sig[5])
+            ok(label + " 组件 id 不越界且保留模板原件",
+               set(out_ids) <= set(base_ids) and all(out_ids[k] >= v for k, v in base_ids.items()),
+               "%s -> %s" % (base_sig, out_sig))
             ok(label + " 无残留占位符", "{{" not in text, text[:160])
             for slot in slots:
                 for piece in atoms(sample, slot):

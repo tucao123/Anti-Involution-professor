@@ -115,8 +115,17 @@ async def admin_templates_upload(file: UploadFile = File(...), id: str = Form(..
                                  name: str = Form(...), description: str = Form(default=""),
                                  category: str = Form(default="自定义"),
                                  rank: int = Form(default=0), score: int = Form(default=0),
-                                 enabled: bool = Form(default=True)):
-    """管理员上传 DOCX 模板：原件落盘，slots 由占位符自动推导（鉴权由全局中间件负责）。"""
+                                 enabled: str | None = Form(default=None)):
+    """管理员上传 DOCX 模板：原件落盘，slots 由占位符自动推导（鉴权由全局中间件负责）。
+
+    enabled 用 str 接收：multipart 里 bool 参数未传时 FastAPI/Pydantic 会错误地
+    解析成 False（即便声明 default=True 或 bool|None）。手动区分「未传=启用」与
+    「显式 false/0=停用」，避免上传后模板意外停用、用户侧看不到。
+    """
+    if enabled is None or str(enabled).strip().lower() not in ("false", "0", "no", "off"):
+        enabled = True
+    else:
+        enabled = False
     if not (file.filename or "").lower().endswith(".docx"):
         return fail(400, "TEMPLATE_REJECTED", "只接受 .docx 模板文件")
     raw = await file.read(store._DOCX_MAX + 1)

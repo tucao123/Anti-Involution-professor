@@ -454,19 +454,33 @@ def run_question(role: str, stage: int = 0, mode: str = "standard", gaps: list |
 
 def run_feedback(question: str, answer: str, gaps: list | None = None,
                  materials: list | None = None, mode: str = "standard", project: str = "",
-                 connection=None, thread_id: str | None = None) -> dict[str, Any]:
-    """逐题反馈：只接收回答摘要（前 400 字），不把完整原文存进状态。"""
+                 connection=None, thread_id: str | None = None,
+                 job_materials: list | None = None,
+                 talk_materials: list | None = None) -> dict[str, Any]:
+    """逐题反馈：只接收回答摘要（前 400 字），不把完整原文存进状态。
+
+    job_materials / talk_materials 可选：调用方已有前端检索结果时直接复用，
+    避免 retrieve_dual 再次在线检索（与 question/report 的 materials 复用策略一致）。
+    """
     return _run("feedback", {
         "task": "answer_feedback", "question": str(question or "")[:200],
         "answer": str(answer or "")[:400], "gaps": list(gaps or []),
-        "materials": list(materials or []), "mode": mode, "trace": [],
+        "materials": list(materials or []),
+        "job_materials": list(job_materials or []),
+        "talk_materials": list(talk_materials or []),
+        "mode": mode, "trace": [],
     }, connection, thread_id, project=project)
 
 
 def run_report(role: str, qa: list | None = None, gaps: list | None = None,
                materials: list | None = None, turns: int = 0, mode: str = "standard",
-               project: str = "", connection=None, thread_id: str | None = None) -> dict[str, Any]:
-    """报告：对照缺口生成建议，qa 只保留摘要字段。"""
+               project: str = "", connection=None, thread_id: str | None = None,
+               job_materials: list | None = None,
+               talk_materials: list | None = None) -> dict[str, Any]:
+    """报告：对照缺口生成建议，qa 只保留摘要字段。
+
+    job_materials / talk_materials 可选：已有检索结果时直接复用，跳过在线补检索。
+    """
     qa_brief = [{"q": str(x.get("q", ""))[:120], "a": str(x.get("a", ""))[:120],
                  "scores": x.get("scores") or [],
                  "score_source": str(x.get("score_source") or "model")}
@@ -475,7 +489,10 @@ def run_report(role: str, qa: list | None = None, gaps: list | None = None,
     return _run("report", {
         "task": "report", "role": role, "turns": int(turns),
         "gaps": list(gaps or []), "qa": qa_brief, "score_summary": summary,
-        "materials": list(materials or []), "mode": mode, "trace": [],
+        "materials": list(materials or []),
+        "job_materials": list(job_materials or []),
+        "talk_materials": list(talk_materials or []),
+        "mode": mode, "trace": [],
     }, connection, thread_id, project=project)
 
 
