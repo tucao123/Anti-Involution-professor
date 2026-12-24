@@ -406,8 +406,20 @@ def main():
     if secure_config.cfg.flag("LOCAL_VLM_PREWARM", True):
         def _prewarm_job():
             info = local_vlm.prewarm()
-            print("模型预热   : %s%s" % (info["state"],
-                  (" %.1fs" % info["seconds"]) if info.get("seconds") else ""), flush=True)
+            err = info.get("error") or ""
+            print("模型预热   : %s%s%s" % (info["state"],
+                  (" %.1fs" % info["seconds"]) if info.get("seconds") else "",
+                  (" [%s]" % err) if err else ""), flush=True)
+            if info["state"] == "failed":
+                if err.startswith("MODEL_HTTP_"):
+                    hint = "模型未就绪或服务端报错，确认已执行 ollama pull qwen3-vl:4b-instruct"
+                elif err == "TIMEOUT":
+                    hint = "首次加载 3.3GB 权重可能超过预热超时，稍后查 /api/local-vlm/status 复查"
+                elif err == "ENDPOINT_NOT_LOOPBACK":
+                    hint = "LOCAL_VLM_BASE_URL 仅允许 127.0.0.1 / localhost / [::1]（隐私闸门）"
+                else:
+                    hint = "确认本机 11434 已启动 Ollama；容器部署需 --profile vlm-tunnel 且跳板隧道在线"
+                print("预热提示   : %s" % hint, flush=True)
         threading.Thread(target=_prewarm_job, name="local-vlm-prewarm", daemon=True).start()
     print("按 Ctrl+C 停止")
     uvicorn.run(app, host=args.host, port=args.port, access_log=False, log_level="warning")
