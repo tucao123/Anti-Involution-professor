@@ -1,0 +1,12 @@
+# 职引者 ZHIYIN · 本机 BGE 本地语义向量依赖
+#
+# Docker 镜像不走本文件：Dockerfile 的 INSTALL_BGE 段固定 CPU 版 torch 与
+# sentence-transformers==3.4.1 / transformers==4.49.0，避免 CUDA 依赖与版本漂移。
+# 本机 Python 3.13 实测 sentence-transformers 6.x + torch 2.x 可正常加载 BGE 512 维权重；
+# 缺权重或缺依赖时 embedding 自动降级为哈希投影并如实标注 semantic=false。
+#
+# WorkBuddy 沙箱下逐包安装并加 --no-clean，避免清理临时目录被拦截：
+#   python -m pip install --no-clean -r requirements-bge.txt
+
+sentence-transformers>=3.0
+# FlagEmbedding>=1.2   # 备选实现，二选一即可

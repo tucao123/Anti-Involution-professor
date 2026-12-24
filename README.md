@@ -155,7 +155,7 @@ sudo docker compose --profile vlm-tunnel up -d --build api vlm-relay
 | 异步任务 | Celery + Redis | eager 同步 | `/api/tasks/status` |
 | 可观测 | Prometheus | 纯标准库 `/metrics` | `/metrics`、`/api/slo` |
 
-可选依赖在 `requirements-optional.txt`，缺失不影响启动。
+可选服务依赖在 `requirements-optional.txt`（Dockerfile 直接引用），本机 BGE 语义向量依赖在 `requirements-bge.txt`，缺失均不影响启动并如实标注降级后端。
 
 ### 2.8 隐私与合规
 

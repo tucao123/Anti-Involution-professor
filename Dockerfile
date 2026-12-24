@@ -12,16 +12,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt ./
+COPY requirements.txt requirements-optional.txt ./
 RUN pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
 
 ARG INSTALL_SERVICE_DEPS=1
+# 可选服务依赖与本机共用同一份清单，避免 Dockerfile 手工列包漂移
 RUN if [ "$INSTALL_SERVICE_DEPS" = "1" ]; then \
-      pip install -i https://pypi.tuna.tsinghua.edu.cn/simple celery redis "psycopg[binary]" neo4j langgraph qdrant-client python-multipart lxml ; \
+      pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements-optional.txt ; \
     fi
 
 ARG INSTALL_BGE=1
 # 本地 BGE 语义检索：CPU 版 torch + sentence-transformers/transformers（清华源）。
+# 固定版本用于对齐本地 512 维模型快照，等价 requirements-bge.txt 的镜像专用口径。
 # 阿里云 pytorch 镜像的 +cpu 本地版本号无法用 pip `==` 精确匹配（索引不列出版本），
 # 改为直接下载 wheel 再本地安装；CPU 版约 170MB，避免 CUDA 版多出 5G+ 显卡依赖。
 RUN if [ "$INSTALL_BGE" = "1" ]; then \
