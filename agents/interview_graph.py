@@ -148,12 +148,83 @@ def _guard_report(data: dict[str, Any], state: InterviewState, project: str) -> 
                  if isinstance(x, dict)])
 
 
+class _RedactedMemorySaver:
+    """在 InMemorySaver 之上剥掉原文 channel，保证检查点只留阶段与计数。
+
+    LangGraph 的 put / put_writes 都会把 channel 值序列化进 blobs，
+    因此两处都要脱敏；续跑只恢复进度，原文由当次请求提供。
+    """
+
+    _REDACTED = frozenset({
+        "answer", "question", "last_answer", "materials",
+        "job_materials", "talk_materials", "qa",
+    })
+
+    @classmethod
+    def _redact_value(cls, key: str, value):
+        """按 channel 名递归脱敏：__start__ 等写入会把整份 state 作为一个 dict 存进 blobs。"""
+        if key in cls._REDACTED:
+            if isinstance(value, str):
+                return {"redacted": True, "len": len(value)}
+            if isinstance(value, (list, tuple, dict)):
+                return {"redacted": True, "count": len(value)}
+            return {"redacted": True}
+        if isinstance(value, dict):
+            return {k: cls._redact_value(k, v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [cls._redact_value(key, v) for v in value]
+        return value
+
+    @classmethod
+    def build(cls):
+        from langgraph.checkpoint.memory import InMemorySaver
+
+        class _Saver(InMemorySaver):
+            def put(self, config, checkpoint, metadata, new_versions):
+                cp = dict(checkpoint)
+                values = dict(cp.get("channel_values") or {})
+                cp["channel_values"] = {k: cls._redact_value(k, v) for k, v in values.items()}
+                return super().put(config, cp, metadata, new_versions)
+
+            def put_writes(self, config, writes, task_id, task_path=()):
+                clean = [(k, cls._redact_value(k, v)) for k, v in writes]
+                return super().put_writes(config, clean, task_id, task_path)
+
+        return _Saver()
+
+
 def _checkpointer():
     global _CHECKPOINTER
     if _CHECKPOINTER is None:
-        from langgraph.checkpoint.memory import InMemorySaver
-        _CHECKPOINTER = InMemorySaver()
+        _CHECKPOINTER = _RedactedMemorySaver.build()
     return _CHECKPOINTER
+
+
+def resume_state(thread_id: str | None) -> dict[str, Any]:
+    """按 thread_id 读取检查点中的续跑进度；只返回阶段/计数，绝不回显原文。"""
+    tid = str(thread_id or "").strip()[:80]
+    if not tid:
+        return {"ok": False, "error": "THREAD_ID_REQUIRED", "thread_id": ""}
+    try:
+        app = build_graph().compile(checkpointer=_checkpointer())
+        snap = app.get_state({"configurable": {"thread_id": tid}})
+        values = dict((snap.values or {}) if snap else {})
+        if not values:
+            return {"ok": False, "error": "THREAD_NOT_FOUND", "thread_id": tid}
+        return {
+            "ok": True, "thread_id": tid, "resumable": True,
+            "task": str(values.get("task") or ""),
+            "stage": int(values.get("stage") or 0),
+            "stage_name": str(values.get("stage_name") or ""),
+            "mode": str(values.get("mode") or "standard"),
+            "trace": [str(x) for x in (values.get("trace") or [])][:20],
+            "next": [str(x) for x in (snap.next or [])] if snap else [],
+            "raw_text_persisted": False,
+            "checkpointer": "InMemorySaver(redacted)",
+        }
+    except Exception as exc:
+        return {"ok": False, "error": "RESUME_UNAVAILABLE", "detail": type(exc).__name__,
+                "thread_id": tid}
 
 
 # ---- 节点：load_gaps → retrieve_dual → question → feedback → report → validate ----
@@ -412,8 +483,19 @@ def build_graph(connection=None, mode: str = "question", project: str = ""):
     return g
 
 
+def _has_checkpoint(thread_id: str | None) -> bool:
+    if not thread_id:
+        return False
+    try:
+        cfg = {"configurable": {"thread_id": str(thread_id)[:80], "checkpoint_ns": ""}}
+        return _checkpointer().get_tuple(cfg) is not None
+    except Exception:
+        return False
+
+
 def _run(mode: str, state_in: dict[str, Any], connection=None,
          thread_id: str | None = None, project: str = "") -> dict[str, Any]:
+    resumed = _has_checkpoint(thread_id)
     app = build_graph(connection, mode, project).compile(checkpointer=_checkpointer())
     tid = thread_id or ("iv-lg-" + uuid.uuid4().hex[:16])
     out = app.invoke(state_in, config={"recursion_limit": 8,
@@ -432,7 +514,8 @@ def _run(mode: str, state_in: dict[str, Any], connection=None,
         "validated": bool(out.get("validated")), "data": out["data"],
         "trace": out.get("trace", []), "framework": "langgraph",
         "graph": "interview", "stage": int(out.get("stage") or 0),
-        "thread_id": tid,
+        "thread_id": tid, "resumed": resumed,
+        "checkpointer": "InMemorySaver(redacted)",
     })
     return result
 
@@ -456,11 +539,14 @@ def run_feedback(question: str, answer: str, gaps: list | None = None,
                  materials: list | None = None, mode: str = "standard", project: str = "",
                  connection=None, thread_id: str | None = None,
                  job_materials: list | None = None,
-                 talk_materials: list | None = None) -> dict[str, Any]:
+                 talk_materials: list | None = None,
+                 stage_name: str = "") -> dict[str, Any]:
     """逐题反馈：只接收回答摘要（前 400 字），不把完整原文存进状态。
 
     job_materials / talk_materials 可选：调用方已有前端检索结果时直接复用，
     避免 retrieve_dual 再次在线检索（与 question/report 的 materials 复用策略一致）。
+    stage_name 用于缺 materials 时补检索的话术 query：环节词决定话术子索引能否召回
+    （空 stage 的泛 query 会把召回带向 job_info，material_kind 过滤后话术路为 0）。
     """
     return _run("feedback", {
         "task": "answer_feedback", "question": str(question or "")[:200],
@@ -468,6 +554,7 @@ def run_feedback(question: str, answer: str, gaps: list | None = None,
         "materials": list(materials or []),
         "job_materials": list(job_materials or []),
         "talk_materials": list(talk_materials or []),
+        "stage_name": str(stage_name or "").strip() or STAGES[0],
         "mode": mode, "trace": [],
     }, connection, thread_id, project=project)
 
@@ -476,10 +563,12 @@ def run_report(role: str, qa: list | None = None, gaps: list | None = None,
                materials: list | None = None, turns: int = 0, mode: str = "standard",
                project: str = "", connection=None, thread_id: str | None = None,
                job_materials: list | None = None,
-               talk_materials: list | None = None) -> dict[str, Any]:
+               talk_materials: list | None = None,
+               stage_name: str = "") -> dict[str, Any]:
     """报告：对照缺口生成建议，qa 只保留摘要字段。
 
     job_materials / talk_materials 可选：已有检索结果时直接复用，跳过在线补检索。
+    stage_name 用于缺 materials 时补检索的话术 query（与反馈/出题保持同一环节词）。
     """
     qa_brief = [{"q": str(x.get("q", ""))[:120], "a": str(x.get("a", ""))[:120],
                  "scores": x.get("scores") or [],
@@ -492,6 +581,7 @@ def run_report(role: str, qa: list | None = None, gaps: list | None = None,
         "materials": list(materials or []),
         "job_materials": list(job_materials or []),
         "talk_materials": list(talk_materials or []),
+        "stage_name": str(stage_name or "").strip() or STAGES[0],
         "mode": mode, "trace": [],
     }, connection, thread_id, project=project)
 
@@ -503,4 +593,5 @@ def status() -> dict[str, Any]:
             "dual_index": "岗位路 + 话术路；出题不按 gaps 检索",
             "score_dimensions": list(DIMENSIONS),
             "score_source": "模型四维打分；缺失时由服务端本地规则补齐并标注 local",
+            "resume": "thread_id 端到端透传 + 检查点进度恢复（原文不进 checkpointer）",
             "raw_text_persisted": False}

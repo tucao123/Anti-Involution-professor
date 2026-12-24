@@ -131,7 +131,7 @@ sudo docker compose --profile vlm-tunnel up -d --build api vlm-relay
 - `insight_graph`：字段提取 → 检索 → 解读 → 补学动作 → 校验
 - `coach_graph`：意图分流 → 多路检索 → 证据判断 → 回答 → 事实闸门
 - `learning_graph`：证据检索 → 技术栈方向生成 → Pydantic 校验 + 固定链接查表（仅 3 节点）
-- `interview_graph`：缺口入状态 → 双索引检索 → 出题 / 反馈 / 报告 → 校验，断点续跑
+- `interview_graph`：缺口入状态 → 双索引检索 → 出题 / 反馈 / 报告 → 校验，断点续跑（`/api/llm` 透传 `thread_id`，同一场面试复用同一检查点；`POST /api/interview/resume` 只回阶段与计数，回答原文不进 checkpointer）
 
 结构化输出统一用 LangChain `with_structured_output`；缺依赖、端点不支持或网络失败时自动回落固定链路，任何降级都不放宽 PII / 原文 / 审计 / 校验。运行态查 `/api/agents/status`。
 
@@ -178,7 +178,11 @@ python tests/run_all.py --only perf  # 真实模型耗时 SLO
 ```
 
 HTTP / perf / E2E 需要服务已在运行，默认 `http://127.0.0.1:8848`，可用 `ZHIYIN_BASE_URL` 覆盖。
-浏览器用例自动探测 Chrome / Edge，找不到会跳过。当前基线：unit 31 组全绿，static 通过。
+浏览器用例自动探测 Chrome / Edge，找不到会跳过。当前基线：unit 组全绿，static 通过。
+
+`tests/eval_minimal.py` 是离线最小标注集评测：`data/eval_minimal.json` 含 20 条 D 级脱敏样本与
+20 条人工标注查询，按同一 chunk 口径跑稀疏单路、稠密单路与 RRF 融合，输出 hit@5 / precision@5 /
+MRR@5 与双通道一致数；只评价召回与排序，不含 LLM 裁判、不评价生成答案质量，不污染真实索引与审计链。
 
 ---
 
@@ -186,6 +190,7 @@ HTTP / perf / E2E 需要服务已在运行，默认 `http://127.0.0.1:8848`，�
 
 ```
 server.py               FastAPI BFF 组装、中间件、鉴权闸门、异常兜底、静态页
+core/                   六层真实现（retrieval / models / resume / security / insight / runtime）；根目录同名 .py 为兼容转发
 routers/                按域拆分的 API 路由（auth / jtbd / privacy / resume / vector / knowledge / expert / ops / mini 等）
   common.py             共享请求模型与 helper
 auth.py / local_accounts.py / password_reset.py   认证、账号、邮箱找回
@@ -199,7 +204,7 @@ embedding.py / vector_store.py / hybrid.py / knowledge_ingest.py   向量化、�
 jtbd.py / market.py / user_jd.py / job_info.py     功能页面、市场口径、用户 JD
 outbound_guard.py / approval_gate.py / privacy.py / usage_policy.py   合规闸门与隐私
 stores/                 PostgreSQL / Redis / Neo4j 适配器与 DDL
-workbench.html / login.html / demo-config.js      前端页面
+workbench.html / login.html                      前端页面
 web/                    Next.js 控制台（可选）
 deploy/                 SQL / Cypher 初始化与监控配置
 Dockerfile / docker-compose.yml / start.bat / start_vlm_tunnel.sh   部署与启动

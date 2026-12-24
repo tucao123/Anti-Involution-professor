@@ -18,7 +18,7 @@
 # 1. 先启动 FastAPI BFF（项目根）
 python server.py                 # http://127.0.0.1:8848
 
-# 2. 同步既有单页（改动 index.html / demo-config.js 后都要执行）
+# 2. 同步既有单页（改动 workbench.html / login.html 后都要执行）
 npm --prefix web run sync-legacy
 
 # 3. 安装并启动控制台
@@ -61,7 +61,7 @@ Docker / Linux 直接使用标准 `npm run build`，无需该 shim。
 
 控制台只显示**是否配置 / 来源类别 / 形态**，`/api/config` 不返回任何密钥值，
 URL 形态也会隐藏云实例主机名。C 级用户自带数据默认不出本机；
-D 级公开样本不代表中国境内招聘市场。详见项目根 `合规与授权沟通稿.md`。
+D 级公开样本不代表中国境内招聘市场。详见 `docs/合规/合规与授权沟通稿.md`。
 
 ## 依赖
 

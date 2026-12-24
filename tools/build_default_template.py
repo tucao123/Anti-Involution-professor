@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -20,7 +21,8 @@ sys.path.insert(0, str(ROOT))
 import docx_template  # noqa: E402
 from docx import Document  # noqa: E402
 
-SRC = Path(r"C:/Users/tucado/WorkBuddy/2026-11-27-10-05-49/output/resume_convert/stage3/张xxx简历.docx")
+# 源简历可用 ZHIYIN_TEMPLATE_SRC 指定；默认取项目内已脱敏模板，保证脚本可复现
+SRC = Path(os.environ.get("ZHIYIN_TEMPLATE_SRC") or (ROOT / "data" / "default_template" / "default.docx"))
 OUT = ROOT / "data" / "default_template" / "default.docx"
 TEMPLATE_ID = "default"
 

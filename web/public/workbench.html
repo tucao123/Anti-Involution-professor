@@ -1829,7 +1829,7 @@ $('#lrGen').onclick=async()=>{
 };
 
 /* ---- 03 模拟面试（四阶段 · 面试专家 agent：岗位索引 + 话术索引双路重排） ---- */
-let IV={mode:'standard',stage:0,stages:['自我介绍','项目追问','压力面','反问'],sid:null,qa:[],ack:false,materials:[],jobMats:[],talkMats:[],ivCtx:null,gaps:[],submitting:false};
+let IV={mode:'standard',stage:0,stages:['自我介绍','项目追问','压力面','反问'],sid:null,thread_id:'',qa:[],ack:false,materials:[],jobMats:[],talkMats:[],ivCtx:null,gaps:[],submitting:false};
 $$('.iv-mode').forEach(b=>b.onclick=()=>{
   IV.mode=b.dataset.mode;
   $$('.iv-mode').forEach(x=>{x.classList.toggle('on',x===b);x.style.background=x===b?'var(--acid)':'transparent';x.style.color=x===b?'var(--acid-ink)':''});
@@ -1849,7 +1849,7 @@ $('#ivStart').onclick=async()=>{
   const role=$('#ivRole').value.trim()||'目标岗位', proj=$('#ivProj').value.trim();
   // 补学缺口只在反馈/报告里复盘，不进检索与出题；出题只看简历/岗位事实。
   IV.gaps=((INSIGHT&&INSIGHT.gaps)||[]).slice(0,8).map(x=>String(x||'').trim()).filter(Boolean).map(x=>x.slice(0,80));
-  IV.stage=0;IV.qa=[];IV.sid=null;IV.ack=true;IV.materials=[];IV.jobMats=[];IV.talkMats=[];IV.ivCtx=null;
+  IV.stage=0;IV.qa=[];IV.sid=null;IV.thread_id='';IV.ack=true;IV.materials=[];IV.jobMats=[];IV.talkMats=[];IV.ivCtx=null;
   $('#ivResult').innerHTML='';
   if(IV.submitting)return;                       // 防连点：上一轮面试尚未就绪
   IV.submitting=true;
@@ -1885,11 +1885,12 @@ async function drawIvQuestion(role,proj){
   ivStage('正在生成第 '+(IV.stage+1)+' / 4 题 · '+stageName+'…');
   let q='';
   try{
-    const d=await api('/api/llm',{task:'interview_question',payload:{
+    const d=await api('/api/llm',{task:'interview_question',thread_id:IV.thread_id||undefined,payload:{
       stage:stageName, mode:mode, role:role.slice(0,40),
       project:String(proj||'').slice(0,600),
       last_answer:IV.qa.length?IV.qa[IV.qa.length-1].a.slice(0,200):'',
       materials:IV.materials}});
+    if(d&&d.thread_id)IV.thread_id=d.thread_id;   // 一场面试全程复用同一检查点
     q=(d&&d.data&&d.data.question)||'';
   }catch(e){throw new Error('出题失败：'+((e&&e.message)||'unknown')+(e&&e.code?'（'+e.code+'）':''))}
   if(!q)throw new Error('出题失败：模型未返回题目，不出兜底题');
@@ -1921,7 +1922,7 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
   let fb=null;
   try{
     try{
-      fb=await api('/api/llm',{task:'answer_feedback',payload:{question:q.slice(0,200),answer:ans.slice(0,400),project:String($('#ivProj').value||'').trim().slice(0,600),mode:IV.mode,gaps:IV.gaps,materials:IV.materials}});
+      fb=await api('/api/llm',{task:'answer_feedback',thread_id:IV.thread_id||undefined,payload:{question:q.slice(0,200),answer:ans.slice(0,400),project:String($('#ivProj').value||'').trim().slice(0,600),mode:IV.mode,gaps:IV.gaps,materials:IV.materials}});
     }catch(e){throw new Error('逐题反馈失败：'+((e&&e.message)||'unknown')+(e&&e.code?'（'+e.code+'）':''))}
     if(!(fb&&fb.data&&fb.data.feedback))throw new Error('逐题反馈失败：模型未返回反馈，不出兜底内容');
     const feedback=fb.data.feedback;
@@ -1960,7 +1961,7 @@ async function submitIv(q,ans,sBtn,ansEl,qCard){
 async function finishIv(){
   ivStage('正在生成面试报告（4 题已答完）…');
   let report=null;
-  try{report=await api('/api/llm',{task:'report',payload:{role:($('#ivRole').value.trim()||'目标岗位').slice(0,80),project:String($('#ivProj').value||'').trim().slice(0,600),turns:IV.qa.length,mode:IV.mode,gaps:IV.gaps,materials:IV.materials,
+  try{report=await api('/api/llm',{task:'report',thread_id:IV.thread_id||undefined,payload:{role:($('#ivRole').value.trim()||'目标岗位').slice(0,80),project:String($('#ivProj').value||'').trim().slice(0,600),turns:IV.qa.length,mode:IV.mode,gaps:IV.gaps,materials:IV.materials,
     qa:IV.qa.map(x=>({q:String(x.q||'').slice(0,120),a:String(x.a||'').slice(0,120),scores:x.scores||[],score_source:x.score_source||'model'}))}})}catch(e){ivStage('');throw new Error('面试报告失败：'+((e&&e.message)||'unknown')+(e&&e.code?'（'+e.code+'）':''))}
   ivStage('');
   if(!(report&&report.data&&(report.data.advice||[]).length))throw new Error('面试报告失败：模型未返回建议，不出兜底内容');

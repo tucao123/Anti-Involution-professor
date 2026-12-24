@@ -185,7 +185,8 @@ def llm_route(req: LLMRequest, request: Request):
         # 返回形状与旧链路完全一致，前端零改动。
         import agents.dispatch as dispatch
         result = dispatch.run(req.task, req.payload, connection=conn,
-                              sub=(ident.get("sub") if ident else None))
+                              sub=(ident.get("sub") if ident else None),
+                              thread_id=req.thread_id)
         privacy.audit("agent_invoke", detail="task %s · framework %s · %d fields" % (
             req.task, result.get("framework", "legacy"), len(req.payload or {})))
         return result
@@ -206,6 +207,16 @@ def llm_route(req: LLMRequest, request: Request):
 @router.get("/api/llm/status")
 def llm_status():
     return {"ok": True, **llm.status()}
+
+@router.post("/api/interview/resume")
+def interview_resume(req: dict):
+    """按 thread_id 查询面试检查点进度；只返回阶段与计数，不回显回答原文。"""
+    tid = str((req or {}).get("thread_id") or "").strip()[:80]
+    try:
+        import agents.interview_graph as iv
+        return iv.resume_state(tid)
+    except Exception:
+        return {"ok": False, "error": "RESUME_UNAVAILABLE", "thread_id": tid}
 
 @router.get("/api/agents/status")
 def agents_status():

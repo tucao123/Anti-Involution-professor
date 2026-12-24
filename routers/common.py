@@ -66,6 +66,9 @@ class LLMRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     task: Literal["insight", "coach", "learning_path", "interview_question", "answer_feedback", "report"]
     payload: dict[str, Any] = Field(default_factory=dict, description="只含演示数据或用户文本，不含凭据")
+    # 会话级续跑标识：缺省时由状态图生成；前端一场面试全程复用同一 thread_id。
+    thread_id: str | None = Field(default=None, max_length=80,
+                                  description="面试/辅导检查点续跑标识，不落盘、不进画像")
 
 class LocalVLMExtractRequest(BaseModel):
     """本地 VLM 统一解析：图片 / PDF / DOCX（均 base64）或文本，绝不接收凭据 / 远程地址。

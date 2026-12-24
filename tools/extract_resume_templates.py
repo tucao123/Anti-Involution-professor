@@ -10,6 +10,7 @@ import argparse
 import csv
 import io
 import json
+import os
 import re
 import sys
 from collections import OrderedDict
@@ -21,7 +22,8 @@ sys.path.insert(0, str(ROOT))
 import docx_template  # noqa: E402
 from docx import Document  # noqa: E402
 
-DEFAULT_CSV = Path(r"C:/Users/tucado/codeout/projects/Crawl-information-script/output/02_简历模板/简历模板内容.csv")
+SEED_BASE = Path(os.environ.get("ZHIYIN_SEED_BASE") or (ROOT.parent / "Crawl-information-script"))
+DEFAULT_CSV = SEED_BASE / "output" / "02_简历模板" / "简历模板内容.csv"
 DEFAULT_DOCX_DIR = DEFAULT_CSV.parent / "docx"
 DEFAULT_OUT = ROOT / "data" / "resume_template_import"
 

@@ -323,6 +323,42 @@ def main():
          "diagnostics": []}, phrase_payload)
     ok("有骨架时同等压缩被采纳", kept["polished"]["experiences"][0] == terse,
        str(kept["polished"]))
+    # 中文身份 / 范围词真实性：按语义对立组归一，跨组才算失真；同义改写不误伤。
+    id_src = "担任班级学习委员，搭建师生沟通桥梁，助力班级学风建设。"
+    scope_src = "独立开发的图书管理 Web 应用，全部参数化查询防注入"
+    def _fingerprint_miss(src, out):
+        return (local_vlm._fact_fingerprint(src, soft=True) -
+                local_vlm._fact_fingerprint(out, soft=True))
+    ok("独立→参与 被真实性闸门拦截",
+       bool(_fingerprint_miss(scope_src, scope_src.replace("独立", "参与"))))
+    ok("全部→部分 被真实性闸门拦截",
+       bool(_fingerprint_miss(scope_src, scope_src.replace("全部", "部分"))))
+    ok("职务被换掉 被真实性闸门拦截",
+       bool(_fingerprint_miss(id_src, id_src.replace("学习委员", "文艺委员"))))
+    ok("职务被抹掉 被真实性闸门拦截",
+       bool(_fingerprint_miss(id_src, id_src.replace("担任班级学习委员", "基于班级管理机制"))))
+    ok("同义范围词不误伤（全部→所有）",
+       not _fingerprint_miss(scope_src, scope_src.replace("全部", "所有")))
+    ok("同义范围词不误伤（独立→单独）",
+       not _fingerprint_miss(scope_src, scope_src.replace("独立", "单独")))
+    ok("职务简称不误伤（学习委员→学委）",
+       not _fingerprint_miss(id_src, id_src.replace("学习委员", "学委")))
+    ok("端到端：独立→参与 整条回退原文",
+       local_vlm._align_polish(
+           {"polished": {"summary": "", "experiences": [scope_src.replace("独立", "参与")],
+                         "skills": ""}, "diagnostics": []},
+           {"experiences": [scope_src], "summary": "", "skills": ""}
+       )["polished"]["experiences"][0] == scope_src)
+    ok("端到端：职务被换 整条回退原文",
+       local_vlm._align_polish(
+           {"polished": {"summary": "", "experiences": [id_src.replace("学习委员", "文艺委员")],
+                         "skills": ""}, "diagnostics": []},
+           {"experiences": [id_src], "summary": "", "skills": ""}
+       )["polished"]["experiences"][0] == id_src)
+    ok("串味闸门不纳入范围词（保住话术生效）",
+       not resume_router._fact_drift(
+           {"experiences": ["搭建了图书管理系统"]},
+           {"experiences": ["搭建图书管理系统，覆盖借阅并负责接口设计"]}))
     with patch.object(phrase_cards, "enabled_cards",
                       return_value=[dict(c) for c in phrase_cards.BUILTIN_CARDS]):
         wide_hits = phrase_cards.match(

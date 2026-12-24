@@ -41,6 +41,7 @@ COPY data/domestic_market_stats.json ./data/domestic_market_stats.json
 # 放到 HF 缓存标准路径，embedding._bge_model_path() 会据此返回本地绝对路径，
 # 避免 .no_exist 缓存标记导致 SentenceTransformer 用 mean pooling 重建而丢 CLS/Normalize。
 COPY data/bge_model_snapshot /root/.cache/huggingface/hub/models--BAAI--bge-small-zh-v1.5/snapshots/bge-local
+COPY core ./core
 COPY stores ./stores
 COPY routers ./routers
 COPY agents ./agents

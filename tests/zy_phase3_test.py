@@ -128,7 +128,7 @@ srv = (ROOT / "server.py").read_text(encoding="utf-8", errors="ignore")
 check('"/api/resume/parse"' in srv and "UploadFile" in srv,
       "B1 文件上传端点按回执开放（仅 pdf / docx、内存解析、不落盘）")
 check("RESUME_UPLOAD_MAX_BODY" in srv, "上传端点有独立体积上限")
-check("job_info" in srv or "job_info" in (ROOT / "resume_parse.py").read_text(encoding="utf-8"),
+check("job_info" in srv or "job_info" in (ROOT / "core" / "resume" / "resume_parse.py").read_text(encoding="utf-8"),
       "文件解析只走岗位信息抽取")
 check("data-view" in html and "logoFloat" in html, "每视图动态拓扑主题 + 保留等距 logo")
 check("不预测薪资" in html and "不承诺录用" in html, "边界声明如实保留在功能页面")
@@ -250,7 +250,7 @@ for token in ("agent:'coach'", "agent:'interview'", "job_materials", "talk_mater
 check(wb == mirror, "两份前端完全一致（含专家 RAG 接线）")
 
 # 定向学习输入锚定：0 温度 + gaps 口径为用户手填（不再声称来自洞察缺口）
-_llm_src = (ROOT / "llm.py").read_text(encoding="utf-8", errors="ignore")
+_llm_src = (ROOT / "core" / "models" / "llm.py").read_text(encoding="utf-8", errors="ignore")
 _models_src = (ROOT / "agents" / "models.py").read_text(encoding="utf-8", errors="ignore")
 check('0.0 if task == "learning_path"' in _llm_src and
       '0.0 if task == "learning_path"' in _models_src,

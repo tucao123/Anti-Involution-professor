@@ -412,6 +412,32 @@ def main():
     ok("报告响应带服务端汇总", summary.get("turns") == 4 and len(summary.get("dimensions") or []) == 4,
        str(summary))
 
+    # 反馈 / 报告补检索必须带环节词：空 stage 的话术 query 会把召回带向 job_info，
+    # material_kind 过滤后话术路为 0，strict_talk 下直接 TALK_RETRIEVAL_EMPTY（502）。
+    orig_run = iv._run
+    captured_states = []
+
+    def spy_run(kind, state, connection=None, thread_id=None, project=""):
+        captured_states.append((kind, state))
+        return {"ok": True, "data": {}, "framework": "langgraph"}
+
+    iv._run = spy_run
+    try:
+        iv.run_feedback("讲讲项目", "我用SQL做了分析", materials=STUB_MATERIALS)
+        iv.run_report("数据分析师", qa=[], materials=STUB_MATERIALS)
+        iv.run_feedback("讲讲项目", "我用SQL做了分析", stage_name="压力面", materials=STUB_MATERIALS)
+    finally:
+        iv._run = orig_run
+    fb_state = captured_states[0][1]
+    rp_state = captured_states[1][1]
+    fb_explicit = captured_states[2][1]
+    ok("反馈补检索带默认环节词", fb_state.get("stage_name") == "自我介绍",
+       str(fb_state.get("stage_name")))
+    ok("报告补检索带默认环节词", rp_state.get("stage_name") == "自我介绍",
+       str(rp_state.get("stage_name")))
+    ok("反馈显式环节词不被覆盖", fb_explicit.get("stage_name") == "压力面",
+       str(fb_explicit.get("stage_name")))
+
     print("\n%d PASS / %d FAIL" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1
 

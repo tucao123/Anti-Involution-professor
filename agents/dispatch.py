@@ -16,15 +16,17 @@ from .fallback import legacy_generate
 
 
 def run(task: str, payload: dict[str, Any], connection: dict[str, Any] | None = None,
-        sub: str | None = None) -> dict[str, Any]:
+        sub: str | None = None, thread_id: str | None = None) -> dict[str, Any]:
     """按框架开关分发。返回与 llm_route 同形状结果；异常向上抛 LLMUnavailable 由路由转码。
 
     sub 为登录用户身份标识，仅用于画像回写；画像失败不得影响生成主链路。
+    thread_id 为会话级续跑标识：由路由透传，仅用于同一面试/辅导链路的检查点续跑，
+    不写库、不落盘、不进入画像。
     """
     if framework() != "langgraph":
         return _legacy_with_scores(task, payload, connection)
     try:
-        return _graph_run(task, payload, connection, sub)
+        return _graph_run(task, payload, connection, sub, thread_id)
     except llm.LLMUnavailable:
         raise  # 明确的合规/不可用错误，交路由返回对应错误码
     except Exception:
@@ -47,7 +49,8 @@ def _legacy_with_scores(task: str, payload: dict[str, Any],
     return result
 
 
-def _graph_run(task: str, payload: dict[str, Any], connection, sub: str | None = None) -> dict[str, Any]:
+def _graph_run(task: str, payload: dict[str, Any], connection, sub: str | None = None,
+               thread_id: str | None = None) -> dict[str, Any]:
     p = dict(payload or {})
     if task == "insight":
         from .insight_graph import run as graph_run
@@ -65,6 +68,7 @@ def _graph_run(task: str, payload: dict[str, Any], connection, sub: str | None =
             app_context=p.get("app_context") or {},
             project=p.get("project") or "",
             docs=p.get("docs") or [],
+            thread_id=thread_id,
         )
     if task == "learning_path":
         from .learning_graph import run as graph_run
@@ -86,27 +90,30 @@ def _graph_run(task: str, payload: dict[str, Any], connection, sub: str | None =
             last_answer=p.get("last_answer") or "",
             project=p.get("project") or "",
             connection=connection,
+            thread_id=thread_id,
         )
     if task == "answer_feedback":
-        from .interview_graph import run_feedback
+        from .interview_graph import run_feedback, STAGES
+        stage_name = p.get("stage_name") or STAGES[_stage_index(p.get("stage"))]
         result = run_feedback(
             question=p.get("question") or "", answer=p.get("answer") or "",
             gaps=p.get("gaps") or [], materials=p.get("materials") or [],
             mode="pressure" if p.get("mode") == "pressure" else "standard",
-            project=p.get("project") or "",
-            connection=connection,
+            project=p.get("project") or "", stage_name=stage_name,
+            connection=connection, thread_id=thread_id,
         )
         _profile_feedback(sub, p, result)
         return result
     if task == "report":
-        from .interview_graph import run_report
+        from .interview_graph import run_report, STAGES
+        stage_name = p.get("stage_name") or STAGES[_stage_index(p.get("stage"))]
         result = run_report(
             role=p.get("role") or "", qa=p.get("qa") or p.get("turns_qa") or [],
             gaps=p.get("gaps") or [], materials=p.get("materials") or [],
             turns=p.get("turns") or 0,
             mode="pressure" if p.get("mode") == "pressure" else "standard",
-            project=p.get("project") or "",
-            connection=connection,
+            project=p.get("project") or "", stage_name=stage_name,
+            connection=connection, thread_id=thread_id,
         )
         _profile_report(sub, p, result)
         return result
